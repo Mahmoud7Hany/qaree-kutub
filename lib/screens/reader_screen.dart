@@ -451,14 +451,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
             children: [
               Column(
                 children: [
-                  if (_chromeVisible) _topBar(colors, book, pageNo),
+                  if (_chromeVisible)
+                    _topBar(colors, book, pageNo, total),
                   Expanded(
                     child: isScrollMode
                         ? _buildContinuous(colors, book)
                         : _buildPaged(colors, book),
                   ),
                   if (_chromeVisible)
-                    _bottomBar(colors, book, pageNo, progress),
+                    _bottomBar(colors, book, pageNo, total, progress),
                 ],
               ),
               // طبقة تعتيم للسطوع (ويب أو عند فشل API النظام)
@@ -510,7 +511,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ];
   }
 
-  Widget _topBar(QareeColors colors, Book book, int pageNo) {
+  Widget _topBar(QareeColors colors, Book book, int pageNo, int total) {
     // علامة الصفحة لازم تبان في الهيدر: أيقونة مليانة لو الصفحة دي معلّمة.
     final hasMark = store.bookmarksOnPage(book.id, pageNo).isNotEmpty;
     return SafeArea(
@@ -543,7 +544,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     ),
                   ),
                   Text(
-                    'صفحة ${arDigits(pageNo)} من ${arDigits(book.totalPages)}',
+                    'صفحة ${arDigits(pageNo)} من ${arDigits(total)}',
                     style: TextStyle(
                       fontFamily: 'NotoKufiArabic',
                       fontSize: 12,
@@ -585,8 +586,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  Widget _bottomBar(
-      QareeColors colors, Book book, int pageNo, double progress) {
+  Widget _bottomBar(QareeColors colors, Book book, int pageNo, int total,
+      double progress) {
     return SafeArea(
       top: false,
       child: Container(
@@ -604,7 +605,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 Text(
                   // المتبقي يُحسب لحظياً من الصفحة الحالية (_page) وليس
                   // من book.remainingPages (قيمة الموديل المجمدة وقت الفتح).
-                  '${arPercent(progress)} · فاضل ${arDigits((book.totalPages - pageNo).clamp(0, book.totalPages))} صفحة',
+                  '${arPercent(progress)} · فاضل ${arDigits((total - pageNo).clamp(0, total))} صفحة',
                   style: TextStyle(
                     fontFamily: 'NotoKufiArabic',
                     fontWeight: FontWeight.bold,
@@ -631,20 +632,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   child: Slider(
                     // القيمة مقيّدة بعدد الصفحات المعروف حالياً — قبل اكتمال
                     // التقسيم قد يكون totalPages=1 بينما _page أكبر
-                    value: _page
-                        .toDouble()
-                        .clamp(1.0, book.totalPages.toDouble()),
+                    value: pageNo.toDouble().clamp(1.0, total.toDouble()),
                     min: 1,
-                    max: book.totalPages.toDouble(),
-                    divisions:
-                        book.totalPages > 1 ? book.totalPages - 1 : null,
+                    max: total.toDouble(),
+                    divisions: total > 1 ? total - 1 : null,
                     activeColor: colors.primary,
                     onChanged: (v) =>
                         setState(() => _page = v.round()),
                     onChangeEnd: (v) => _goToPage(v.round()),
                   ),
                 ),
-                Text(arDigits(book.totalPages),
+                Text(arDigits(total),
                     style: TextStyle(
                         fontFamily: 'NotoKufiArabic', color: colors.muted)),
               ],
@@ -703,11 +701,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
       offset += line.length + 1;
     }
     if (pag.count != _book?.totalPages) {
-      // خارج الـ build — وإلا يرمي «setState during build»
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      // خارج الـ build — وإلا يرمي «setState during build».
+      // بنستنى الكتابة تخلص قبل ما نقرأ العدد الجديد، وإلا _book يفضل قديم
+      // ورقم الصفحة والنسبة والمتبقي يتقروا من مصدرين مختلفين في نفس الفريم.
+      final id = _book!.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (_disposed) return;
-        store.updateTotalPages(_book!.id, pag.count, chapters);
-        _book = store.bookById(_book!.id);
+        await store.updateTotalPages(id, pag.count, chapters);
+        if (_disposed || !mounted) return;
+        setState(() => _book = store.bookById(id));
       });
     }
     // بعد إعادة التقسيم (تغيّر حجم الخط) نرجع لنفس موضع الحرف
