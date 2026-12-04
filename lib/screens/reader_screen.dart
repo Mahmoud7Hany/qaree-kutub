@@ -1708,10 +1708,33 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _selectPdfLineAt(
       int pageNo, Offset p, double scale, PdfTextPage info) {
     if (scale <= 0) return;
-    debugPrint('PDFHIT scan n=${info.items.length}');
+
     // إحداثيات الصفحة (نقاط) من موضع الإصبع جوه صندوق الصفحة نفسه.
     final pageX = p.dx / scale;
     final pageY = info.height - p.dy / scale;
+    final i0 = info.items.isEmpty ? null : info.items.first;
+    debugPrint('PDFHIT p=(${pageX.toStringAsFixed(1)},${pageY.toStringAsFixed(1)}) n=${info.items.length} i0=(${i0?.x.toStringAsFixed(1)},${i0?.y.toStringAsFixed(1)},${i0?.w.toStringAsFixed(1)},${i0?.h.toStringAsFixed(1)}) ph=${info.height.toStringAsFixed(1)}');
+    // أقرب سطر لموضع الإصبع رأسياً (بينزل لنص ارتفاع السطر)، وبشرط
+    // إن الإصبع جوه عرض السطر أفقياً.
+    PdfTextItem? best;
+    var bestDy = double.infinity;
+    for (final it in info.items) {
+      final cy = it.y - it.h / 2; // منتصف السطر
+      final dy = (pageY - cy).abs();
+      if (pageX >= it.x - 8 &&
+          pageX <= it.x + it.w + 8 &&
+          dy < bestDy &&
+          dy <= it.h * 1.6) {
+        best = it;
+        bestDy = dy;
+      }
+    }
+    if (best != null) {
+      debugPrint('PDFHIT ok dy=${bestDy.toStringAsFixed(1)}');
+      _pdfSelPage = pageNo;
+      _pdfSel.value = best.text.trim();
+      return;
+    }
     for (final it in info.items) {
       // نافذة السطر: من فوقه بمسافة سطر لنصه، وبنقبل النص اللي فوق
       // الخط واللي تحته لأن الإصبع مش بيتحط على البيزلاين بالظبط.
