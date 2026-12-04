@@ -1554,19 +1554,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
                 child: Row(
                   children: [
+                    // بناخد النص والصفحة قبل hide(): hide بيمسح التحديد،
+                    // وكان بيوصل فاضي فيتجاهل الحفظ من غير ما يقول حاجة.
                     action('حفظ', Icons.bookmark_add_outlined, () {
                       final t = selPageText();
+                      final pg = _pendingSelectionPage;
+                      final sel = _pendingSelection;
                       hide();
-                      _handleTextSelection(
-                          t, _pendingSelectionPage, _pendingSelection,
-                          action: 'mark');
+                      _handleTextSelection(t, pg, sel, action: 'mark');
                     }, primary: true),
                     action('تعليق', Icons.edit_note, () {
                       final t = selPageText();
+                      final pg = _pendingSelectionPage;
+                      final sel = _pendingSelection;
                       hide();
-                      _handleTextSelection(
-                          t, _pendingSelectionPage, _pendingSelection,
-                          action: 'note');
+                      _handleTextSelection(t, pg, sel, action: 'note');
                     }),
                     action('نسخ', Icons.copy_rounded, () {
                       final t = _pendingSelection;
