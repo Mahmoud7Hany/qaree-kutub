@@ -54,6 +54,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // نص التحديد في PDF عبر ValueNotifier حتى لا نعيد بناء شجرة النص
   // (إعادة البناء كانت تلغي التحديد فور بدايته).
   final ValueNotifier<String> _pdfSel = ValueNotifier<String>('');
+  final Map<int, double> _pdfTextScale = {};
+  // ضغطة طويلة على صفحة PDF فيها نص: نلتقطها بـ Listener لأن
+  // SelectionArea بياخد إيماءة الضغط الطويل ولا يرجّع تحديد.
+  DateTime _pdfLpStart = DateTime.now();
+  Offset _pdfLpPos = Offset.zero;
   int _pdfSelPage = 0;
   final Map<int, Uint8List> _imgCache = {};
   final Set<int> _rendering = {};
@@ -1370,9 +1375,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
           setState(() => _chromeVisible = !_chromeVisible);
         }
       },
-      onLongPressStart: hasTextLayer
-          ? null
-          : (d) {
+      onLongPressStart: (d) {
+        // على صفحة فيها نص: الضغطة الطويلة تختار السطر اللي تحت الإصبع
+        // (التحديد بالسحب بالفأرة بيشتغل كمان، وده للموبايل).
+        if (hasTextLayer) return; // التحديد بيتم جوه طبقة النص
         final box = pageCtx.findRenderObject() as RenderBox?;
         final h = box?.size.height ?? 600;
         final yFrac =
@@ -1647,7 +1653,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return LayoutBuilder(
       builder: (ctx, c) {
         final scale = c.maxWidth / info.width;
-        return SelectionArea(
+        _pdfTextScale[pageNo] = scale;
+        return Listener(
+          onPointerDown: (e) {
+            _pdfLpStart = DateTime.now();
+            _pdfLpPos = e.localPosition;
+          },
+          onPointerUp: (e) {
+            final held = DateTime.now().difference(_pdfLpStart);
+            if (held.inMilliseconds > 450 &&
+                (e.localPosition - _pdfLpPos).distance < 14) {
+              _selectPdfLineAt(pageNo, _pdfLpPos, scale, info);
+            }
+          },
+          child: SelectionArea(
           onSelectionChanged: (sel) {
             final t = (sel?.plainText ?? '').trim();
             if (t.isNotEmpty) {
@@ -1679,9 +1698,28 @@ class _ReaderScreenState extends State<ReaderScreen> {
               );
             }).toList(),
           ),
-        );
+        ));
       },
     );
+  }
+
+  /// تختار السطر اللي تحت الإصبع على صفحة PDF فيها نص.
+  void _selectPdfLineAt(
+      int pageNo, Offset p, double scale, PdfTextPage info) {
+    if (scale <= 0) return;
+    // إحداثيات الصفحة (نقاط) من موضع الإصبع جوه صندوق الصفحة نفسه.
+    final pageX = p.dx / scale;
+    final pageY = info.height - p.dy / scale;
+    for (final it in info.items) {
+      if (pageX >= it.x - 3 &&
+          pageX <= it.x + it.w + 3 &&
+          pageY >= it.y - it.h &&
+          pageY <= it.y + it.h * 0.4) {
+        _pdfSelPage = pageNo;
+        _pdfSel.value = it.text.trim();
+        return;
+      }
+    }
   }
 
   Widget _pdfSelBar(QareeColors colors, int pageNo) {
