@@ -380,11 +380,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _openShapeSheet() {
+    // ملاحظة: لون خلفية الـ modal route بيتثبت وقت الفتح، فلو خُزن هنا
+    // السمة مش هتتحدث والشيت مفتوح. عشان كده الخلفية شفافة واللون
+    // الحي مرسوم جوه الـ builder (بيتعاد بناؤه مع كل تغيير في المتجر).
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor:
-          QareeColors.of(AppThemeLabel.fromKey(store.themeKey)).card,
+      backgroundColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
@@ -393,14 +395,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
         maxChildSize: 0.95,
         minChildSize: 0.5,
         expand: false,
-        builder: (_, ctrl) => SingleChildScrollView(
-          controller: ctrl,
-          child: PageShapeSheet(
-            store: store,
-            onFontChanged: () {
-              _applyBrightness();
-              setState(() {});
-            },
+        builder: (_, ctrl) => Container(
+          decoration: BoxDecoration(
+            color: QareeColors.of(AppThemeLabel.fromKey(store.themeKey)).card,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: SingleChildScrollView(
+            controller: ctrl,
+            child: PageShapeSheet(
+              store: store,
+              onFontChanged: () {
+                _applyBrightness();
+                setState(() {});
+              },
+            ),
           ),
         ),
       ),

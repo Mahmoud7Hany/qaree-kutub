@@ -42,7 +42,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# أصول مولّدة (ثنائية) — لا تُدفع للريبو؛ تُعاد بـ tool/fetch_assets.sh
-# المصدر النصي الملتزم: assets/icon/*.svg + روابط الخطوط في السكربت.
-assets/fonts/*.ttf
-assets/icon/*.png
+# الأصول الثنائية (خطوط TTF + PNG الأيقونة + أيقونات الـ launcher المولّدة)
+# تُدفع للريبو عبر git العادي — دفع git يقبل الملفات الثنائية تماماً.
+# (قيد "النص فقط" كان خاصاً بطريقة الـ snapshot/API ولا ينطبق هنا.)
+# tool/fetch_assets.sh يبقى مرجعاً لإعادة توليدها من SVG وروابط Google Fonts
+# عند الحاجة، لكنه ليس بديلاً عن دفع الأصول نفسها.
