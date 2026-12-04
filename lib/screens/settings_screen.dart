@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app_reset.dart';
 import '../arabic.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -22,6 +23,117 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   AppStore get store => widget.store;
+
+
+  /// إعادة ضبط التطبيق: تأكيد على خطوتين (نص واضح باللي هيتمسح + كتابة
+  /// كلمة «امسح»)، وبعدها مسح كل التخزين والكاش والـservice worker.
+  Future<void> _resetApp() async {
+    const red = Color(0xFFB3261E);
+    const ar = TextStyle(fontFamily: 'NotoKufiArabic');
+    final step1 = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إعادة ضبط التطبيق؟',
+            style: TextStyle(
+                fontFamily: 'NotoKufiArabic', fontWeight: FontWeight.bold)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text('هيتمسح نهائياً:',
+                  style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontWeight: FontWeight.bold)),
+              SizedBox(height: 8),
+              Text('• كل الكتب اللي ضفتها، بما فيها ملفات PDF', style: ar),
+              Text('• كل العلامات والملاحظات', style: ar),
+              Text('• الإعدادات: السمة، حجم الخط، شكل الصفحة، سرعة التقليب',
+                  style: ar),
+              Text('• مواضع القراءة وآخر صفحة وقفت عندها', style: ar),
+              Text('• الإحصائيات والهدف اليومي', style: ar),
+              SizedBox(height: 10),
+              Text('ومش هينفع ترجّع البيانات دي تاني.',
+                  style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      color: red,
+                      fontWeight: FontWeight.bold)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء', style: ar),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('امسح كل حاجة',
+                style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    color: red,
+                    fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (step1 != true || !mounted) return;
+
+    final ctrl = TextEditingController();
+    final step2 = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          final ok = ctrl.text.trim() == 'امسح';
+          return AlertDialog(
+            title: const Text('تأكيد أخير',
+                style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    fontWeight: FontWeight.bold)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('اكتب كلمة «امسح» تحت عشان نأكد إنك عايز تمسح كل حاجة.',
+                    style: ar),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  onChanged: (_) => setSt(() {}),
+                  style: ar,
+                  decoration: const InputDecoration(
+                    hintText: 'امسح',
+                    hintStyle: ar,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء', style: ar),
+              ),
+              TextButton(
+                onPressed:
+                    ok ? () => Navigator.pop(ctx, true) : null,
+                child: const Text('امسح نهائياً',
+                    style: TextStyle(
+                        fontFamily: 'NotoKufiArabic',
+                        color: red,
+                        fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (step2 != true || !mounted) return;
+    // بيمسح IndexedDB + localStorage + الكاش + الـservice worker وبعدها
+    // reload من الشبكة، فالتطبيق يبدأ من الأول.
+    hardResetApp();
+  }
 
   Future<void> _export() async {
     final json = store.exportJson();
@@ -258,6 +370,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: _importFromClipboard,
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _sectionTitle(colors, 'إعادة الضبط'),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.restart_alt,
+                      color: Color(0xFFB3261E)),
+                  title: const Text('إعادة ضبط التطبيق',
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic',
+                          color: Color(0xFFB3261E),
+                          fontWeight: FontWeight.bold)),
+                  subtitle: const Text(
+                      'يمسح كل الكتب والعلامات والإعدادات ويرجع التطبيق من الأول',
+                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                  onTap: _resetApp,
                 ),
               ),
               const SizedBox(height: 16),

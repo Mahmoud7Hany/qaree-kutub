@@ -164,6 +164,44 @@
       });
     })();
   </script>
+  <script>
+    // إعادة ضبط التطبيق: نمسح كل تخزين المتصفح (IndexedDB بتاع الكتب
+    // والعلامات والإعدادات + localStorage + الكاش) ونلغي الـservice worker
+    // وبعدها reload من الشبكة، فيبدأ التطبيق من الأول خالص.
+    window.__qareeHardReset = function () {
+      var jobs = [];
+      try {
+        if (window.indexedDB) {
+          var names = ['books', 'bookmarks', 'settings', 'pdfs', 'stats', 'thumbs'];
+          if (indexedDB.databases) {
+            jobs.push(indexedDB.databases().then(function (list) {
+              list.forEach(function (d) { if (d && d.name) indexedDB.deleteDatabase(d.name); });
+            }).catch(function () {}));
+          }
+          names.forEach(function (n) { try { indexedDB.deleteDatabase(n); } catch (e) {} });
+        }
+      } catch (e) {}
+      try { localStorage.clear(); } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+      try {
+        if (window.caches) {
+          jobs.push(caches.keys().then(function (ks) {
+            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+          }).catch(function () {}));
+        }
+      } catch (e) {}
+      try {
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+          }).catch(function () {}));
+        }
+      } catch (e) {}
+      Promise.all(jobs).then(function () { location.reload(); },
+        function () { location.reload(); });
+      setTimeout(function () { location.reload(); }, 2500);
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
