@@ -73,6 +73,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // آخر تحديد نصي (من SelectableText) — يُستخدم في بار «علّم / ملاحظة / نسخ»
   String _pendingSelection = '';
   int _pendingSelectionPage = 0;
+  // تحديد النص بتاع التطبيق (مش تحديد المتصفح): عشان مفيش قائمة ولا عدسة
+  // من Chrome فوق بارنا، والمقابض تفضل على الكلمة نفسها.
+  int _selPage = -1;
+  int _selStart = -1;
+  int _selEnd = -1;
+  String _selText = '';
+  Offset _dragPos = Offset.zero;
 
   @override
   void initState() {
@@ -212,6 +219,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _scrollFrac = 0;
     _resumedPage = null;
     _selMenuVisible = false;
+    _selPage = -1;
+    _selStart = -1;
+    _selEnd = -1;
     _saveProgressNow();
     if (mounted) setState(() {});
   }
@@ -668,8 +678,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _ensurePagination(Size size) {
     final w = size.width - 48; // هوامش الورقة
     final h = size.height - 96; // رقم الصفحة + شارة «وقفت هنا»
+    // شريط عنوان المتصفح بيختفي ويظهر مع اللمس فيتغيّر الارتفاع ~60px.
+    // إعادة التقسيم على كل تغيّر زي ده كانت بتزحزح بداية الصفحة تحت القارئ،
+    // فبنتجاهل التغيّرات الصغيرة في الارتفاع (والعرض ثابت) ونحتفظ بالتقسيم.
+    final sameWidth =
+        _pageSize != null && (_pageSize!.width - size.width).abs() < 1;
+    final smallHeight =
+        _pageSize != null && (size.height - _pageSize!.height).abs() < 120;
     if (_pagination != null &&
-        _pageSize == size &&
+        sameWidth &&
+        smallHeight &&
         _lastFontScale == store.fontScale) {
       return;
     }
@@ -681,7 +699,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
       fontSize: store.baseFontSize,
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
     );
-    final oldChar = _book?.charOffset ?? 0;
+    // بداية الصفحة اللي القارئ واقف عليها فعلاً، مش الموضع المحفوظ (ممكن
+    // يكون أقدم). من غيره، لما شريط عنوان المتصفح يختفي مع اللمس ويتغيّر
+    // الارتفاع، إعادة التقسيم كانت بتزحزح بداية الصفحة تحت القارئ.
+    final hadPagination = _pagination != null;
+    final oldChar = (hadPagination &&
+            _page - 1 >= 0 &&
+            _page - 1 < _pagination!.pageStartOffsets.length)
+        ? _pagination!.pageStartOffsets[_page - 1]
+        : (_book?.charOffset ?? 0);
     _pagination = pag;
     _pageSize = size;
     _lastFontScale = store.fontScale;
@@ -713,7 +739,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       });
     }
     // بعد إعادة التقسيم (تغيّر حجم الخط) نرجع لنفس موضع الحرف
-    if (oldChar > 0) {
+    if (hadPagination || oldChar > 0) {
       final newPage = pag.pageOfOffset(oldChar) + 1;
       if (newPage != _page) {
         _page = newPage;
@@ -815,15 +841,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     // Listener مش بيشارك في الـ gesture arena، فمش بياخد الضغط من SelectableText.
     return Listener(
       onPointerDown: (e) {
-        _pressGlobal = e.position;
-        if (_selMenuVisible) setState(() => _selMenuVisible = false);
+        // بنسجّل موضع الإصبع بس. الإلغاء مش هنا: الضغط اللي بادئ سحب
+        // المقبض لازم يوصل للمقبض، مش يلغي التحديد قبل ما السحب يبدأ.
+        // البار مش بيتبع الإصبع وهو مفتوح: سحب المقبض مش معناه نغيّر مكانه.
+        if (_selPage < 0) _pressGlobal = e.position;
       },
       child: GestureDetector(
-      onTap: () {
-        if (store.focusMode) {
-          setState(() => _chromeVisible = !_chromeVisible);
-        }
-      },
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         decoration: BoxDecoration(
@@ -864,37 +887,65 @@ class _ReaderScreenState extends State<ReaderScreen> {
               child: Column(
                 children: [
                   Expanded(
-                    // تحديد الجمل بضغط مطوّل (مقبضان + بار «علّم / ملاحظة / نسخ»)
-                    child: SelectableText.rich(
-                      TextSpan(
-                        children: _spansForPage(
-                          pageText,
-                          index,
-                          marks,
-                          colors,
-                          isResumePage: isResumePage,
-                        ),
-                      ),
-                      textDirection: directionOf(_text),
-                      textAlign: TextAlign.start,
-                      onSelectionChanged: (selection, cause) {
-                        if (!selection.isCollapsed &&
-                            selection.start >= 0 &&
-                            selection.end <= pageText.length) {
-                          _pendingSelection = pageText.substring(
-                              selection.start, selection.end);
-                          _pendingSelectionStart = selection.start;
-                          _pendingSelectionPage = index;
-                          if (!_selMenuVisible && mounted) {
-                            setState(() => _selMenuVisible = true);
-                          }
-                        } else if (_selMenuVisible && mounted) {
-                          setState(() => _selMenuVisible = false);
-                        }
+                    // تحديد الجملة بضغط مطوّل على طبقة بتاعتنا: المتصفح مالوش
+                    // تحديد هنا خالص، فمفيش قائمته ولا عدسته، والسحب أفقي
+                    // بيروح لتقليب الصفحة حتى لو فيه تحديد شغّال.
+                    child: LayoutBuilder(
+                      builder: (context, textBox) {
+                        final painter = TextPainter(
+                          text: TextSpan(
+                              text: pageText, style: _pageTextStyle(colors)),
+                          textDirection: directionOf(_text),
+                          textAlign: TextAlign.start,
+                          maxLines: null,
+                        )..layout(maxWidth: textBox.maxWidth);
+                        final hasSel =
+                            _selPage == index && _selEnd > _selStart;
+                        final sel = hasSel
+                            ? TextSelection(
+                                baseOffset: _selStart,
+                                extentOffset: _selEnd)
+                            : null;
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onLongPressStart: (d) => _startSelection(
+                              index, pageText, painter, d.localPosition),
+                          onTap: _onTextAreaTap,
+                          child: Stack(
+                            children: [
+                              if (sel != null)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: _SelectionPainter(
+                                        painter,
+                                        sel,
+                                        colors.primary.withOpacity(0.18),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              Positioned.fill(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: _spansForPage(
+                                      pageText,
+                                      index,
+                                      marks,
+                                      colors,
+                                      isResumePage: isResumePage,
+                                    ),
+                                  ),
+                                  textDirection: directionOf(_text),
+                                  textAlign: TextAlign.start,
+                                ),
+                              ),
+                              if (sel != null)
+                                ..._selectionHandles(painter, sel, colors),
+                            ],
+                          ),
+                        );
                       },
-                      // البار الافتراضي بيتلغي — بار التطبيق هو اللي بيظهر.
-                      contextMenuBuilder: (context, editableTextState) =>
-                          const SizedBox.shrink(),
                     ),
                   ),
                   if (isResumePage)
@@ -942,6 +993,128 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  /// ستايل نص الصفحة — مصدر واحد للنص اللي بيترسم وللـ TextPainter اللي
+  /// بيحدد الكلمة تحت الإصبع ويحسب مكان المقابض.
+  TextStyle _pageTextStyle(QareeColors colors) => TextStyle(
+        fontFamily: 'NotoNaskhArabic',
+        fontSize: store.baseFontSize,
+        height: 1.9,
+        color: colors.paperText,
+      );
+
+  /// ضغط مطوّل: نحدد الجملة اللي تحت الإصبع.
+  void _startSelection(
+      int pageIndex, String pageText, TextPainter painter, Offset local) {
+    final off = painter.getPositionForOffset(local).offset;
+    final b = sentenceBounds(pageText, off);
+    final s = b.start.clamp(0, pageText.length);
+    final e = b.end.clamp(0, pageText.length);
+    if (e <= s) return;
+    setState(() {
+      _selPage = pageIndex;
+      _selText = pageText;
+      _selStart = s;
+      _selEnd = e;
+      _pendingSelection = pageText.substring(s, e).trim();
+      _pendingSelectionStart = s;
+      _pendingSelectionPage = pageIndex;
+      _selMenuVisible = _pendingSelection.isNotEmpty;
+    });
+  }
+
+  void _onTextAreaTap() {
+    if (_selPage >= 0 || _selStart >= 0) {
+      _clearSelection();
+      return;
+    }
+    if (store.focusMode) setState(() => _chromeVisible = !_chromeVisible);
+  }
+
+  void _clearSelection() {
+    if (_selPage < 0 && _selStart < 0 && !_selMenuVisible) return;
+    setState(() {
+      _selPage = -1;
+      _selStart = -1;
+      _selEnd = -1;
+      _pendingSelection = '';
+      _pendingSelectionStart = -1;
+      _selMenuVisible = false;
+    });
+  }
+
+  /// مقبضا التحديد: على بداية الجملة ونهايتها بالظبط، وبيتسحبوا لتوسيعها.
+  List<Widget> _selectionHandles(
+      TextPainter painter, TextSelection sel, QareeColors colors) {
+    final boxes = painter.getBoxesForSelection(sel);
+    if (boxes.isEmpty) return const <Widget>[];
+    // في العربي بداية الجملة على يمين السطر ونهايتها على شماله، فالمقبض
+    // لازم يتقلب مع اتجاه النص وإلا يقع على الطرف الغلط.
+    final rtl = directionOf(_text) == TextDirection.rtl;
+    final startPt = Offset(
+        rtl ? boxes.first.right : boxes.first.left, boxes.first.bottom);
+    final endPt =
+        Offset(rtl ? boxes.last.left : boxes.last.right, boxes.last.bottom);
+    Widget handle(Offset p, bool isStart) {
+      return Positioned(
+        left: p.dx - 11,
+        top: p.dy - 6,
+        // Listener مش GestureDetector: المقبض بياخد أحداث المؤشر الخام من
+        // غير ما يدخل صراع الإيماءات مع تقليب الصفحة.
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) {
+            _dragPos = p;
+          },
+          onPointerMove: (e) {
+            _dragPos = _dragPos + e.delta;
+            final off = painter.getPositionForOffset(_dragPos).offset;
+            setState(() {
+              if (isStart) {
+                _selStart = off.clamp(0, _selEnd - 1);
+              } else {
+                _selEnd = off.clamp(_selStart + 1, _selText.length);
+              }
+              _pendingSelection =
+                  _selText.substring(_selStart, _selEnd).trim();
+              _pendingSelectionStart = _selStart;
+            });
+          },
+          child: Container(
+            width: 22,
+            height: 26,
+            decoration: BoxDecoration(
+              color: colors.primary,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(11),
+                bottom: Radius.circular(5),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.22),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+            child: const Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: SizedBox(
+                  width: 9,
+                  height: 2,
+                  child: ColoredBox(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return [handle(startPt, true), handle(endPt, false)];
+  }
+
   /// يبني مقاطع النص مع تظليل العلامات (ذهبي عادي / أخضر بملاحظة / وميض القفز).
   List<InlineSpan> _spansForPage(
     String pageText,
@@ -950,12 +1123,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     QareeColors colors, {
     bool isResumePage = false,
   }) {
-    final baseStyle = TextStyle(
-      fontFamily: 'NotoNaskhArabic',
-      fontSize: store.baseFontSize,
-      height: 1.9,
-      color: colors.paperText,
-    );
+    final baseStyle = _pageTextStyle(colors);
     final ranges = <({int start, int end, Color color})>[];
     for (final m in marks) {
       if (m.quote.isEmpty) continue;
@@ -1323,7 +1491,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     void hide() {
       if (!mounted) return;
-      setState(() => _selMenuVisible = false);
+      _clearSelection();
     }
 
     String selPageText() {
@@ -1366,20 +1534,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     }
 
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: hide,
-            ),
-          ),
-          Positioned(
-            left: left,
-            top: top,
-            width: menuW,
-            child: Material(
+    // البار لوحده، من غير طبقة بتغطي الشاشة: الطبقة كانت بتقفل السحب
+    // فالصفحة مش بتتقلب والبار مفتوح. الإغلاق بقى من لمسة على النص أو
+    // من تقليب الصفحة نفسه.
+    return Positioned(
+      left: left,
+      top: top,
+      width: menuW,
+      child: Material(
               elevation: 10,
               color: colors.card,
               borderRadius: BorderRadius.circular(16),
@@ -1424,9 +1586,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ),
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1542,3 +1701,30 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 }
 
+/// بيرسم خلفية التحديد فوق الكلمات المحددة بالظبط (مش مربع عام على الصفحة).
+class _SelectionPainter extends CustomPainter {
+  _SelectionPainter(this.painter, this.selection, this.color);
+  final TextPainter painter;
+  final TextSelection selection;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (final b in painter.getBoxesForSelection(selection)) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(b.left, b.top, b.right, b.bottom),
+          const Radius.circular(3),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SelectionPainter old) =>
+      old.selection != selection ||
+      old.painter != painter ||
+      old.color != color;
+}
