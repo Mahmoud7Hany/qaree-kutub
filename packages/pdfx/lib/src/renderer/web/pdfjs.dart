@@ -102,7 +102,8 @@ Future<PdfjsDocument> pdfjsGetDocumentFromData(
         PdfjsRenderOptions.data(
           cMapUrl: _pdfRenderOptions.cMapUrl,
           cMapPacked: _pdfRenderOptions.cMapPacked,
-          data: data.toJS,
+          // نسخة: pdf.js ينقل (transfer) الـ buffer للـ worker فيفرّغ الأصل
+          data: Uint8List.fromList(data.asUint8List()).buffer.toJS,
           password: password,
         ),
       )

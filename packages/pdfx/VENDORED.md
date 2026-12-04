@@ -24,3 +24,4 @@
 
 عند ترقية Flutter إلى ‏>= 3.29: احذف مجلد `packages/pdfx/`، وأعد
 `pdfx: ^2.11.1` في `pubspec.yaml`، واحذف هذا الملف.
+- ترقيع ثانٍ: web/pdfjs.dart ‏pdfjsGetDocumentFromData ينسخ الـ buffer قبل تمريره لـ pdf.js (وإلا يُفرَّغ الأصل ويفشل الحفظ في Hive).
