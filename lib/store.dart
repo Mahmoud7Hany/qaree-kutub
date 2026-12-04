@@ -257,7 +257,9 @@ class AppStore extends ChangeNotifier {
     final map = Map<String, dynamic>.from(m as Map);
     map['currentPage'] = page;
     map['scrollFraction'] = scrollFraction.clamp(0.0, 1.0);
-    if (charOffset > 0) map['charOffset'] = charOffset;
+    // ٠ موضع صالح (بداية الكتاب). الشرط القديم كان بيخلي القارئ يفتح
+    // على موضع أقدم متسجل لو خرج من صفحة ١.
+    map['charOffset'] = charOffset;
     if (totalPages != null) map['totalPages'] = totalPages;
     map['lastOpenedAt'] = DateTime.now().millisecondsSinceEpoch;
     await _books.put(bookId, map);
