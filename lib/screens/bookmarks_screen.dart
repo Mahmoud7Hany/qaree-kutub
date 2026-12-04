@@ -25,6 +25,39 @@ class BookmarksScreen extends StatefulWidget {
 class _BookmarksScreenState extends State<BookmarksScreen> {
   _Filter _filter = _Filter.all;
 
+  /// تأكيد قبل الحذف — «حذف» أحمر و«إلغاء» عادي، زي حذف الكتاب.
+  Future<void> _confirmDelete(BookmarkItem mark) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف العلامة؟',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+        content: Text(
+          mark.quote.isEmpty
+              ? 'هيتمسح علامة صفحة ${arDigits(mark.page)} نهائياً.'
+              : 'هيتمسح العلامة والملاحظة اللي عليها نهائياً.',
+          style: const TextStyle(fontFamily: 'NotoKufiArabic'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('احذف',
+                style: TextStyle(
+                    fontFamily: 'NotoKufiArabic', color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await store.deleteBookmark(mark.id);
+    }
+  }
+
   AppStore get store => widget.store;
   Book get book => widget.book;
 
@@ -195,12 +228,23 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                       ),
                     ),
                   ],
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 20),
-                    color: colors.muted,
-                    onPressed: () async {
-                      await store.deleteBookmark(mark.id);
-                    },
+                  // زر حذف واضح بالكلمة مش أيقونة بس، ومش بيمسح غير
+                  // بعد تأكيد (حذف / إلغاء).
+                  TextButton.icon(
+                    onPressed: () => _confirmDelete(mark),
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('حذف',
+                        style: TextStyle(
+                            fontFamily: 'NotoKufiArabic',
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold)),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.muted,
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                   ),
                 ],
               ),
