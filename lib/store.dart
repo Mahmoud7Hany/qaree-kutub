@@ -151,12 +151,45 @@ class AppStore extends ChangeNotifier {
   String _newId() =>
       '${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(9999)}';
 
+  /// بيبحث عن كتاب بنفس المحتوى بالظبط (مش بنفس العنوان).
+  /// المقارنة على المحتوى نفسه: الطول الأول كفلتر سريع، وبعده تطابق كامل
+  /// بايت-بايت / حرف-حرف — أدق من بصمة، وبيلقط كمان الكتب القديمة اللي
+  /// اتضافت قبل الإصلاح (مفيش بصمة متسجلة لها).
+  Book? findBookWithSameContent({String? text, Uint8List? bytes}) {
+    for (final b in books) {
+      if (bytes != null && b.kind == 'pdf') {
+        final other = pdfBytesOf(b.id);
+        if (other != null &&
+            other.length == bytes.length &&
+            _sameBytes(other, bytes)) {
+          return b;
+        }
+      } else if (text != null && b.kind != 'pdf') {
+        final other = textOf(b.id);
+        if (other != null && other.length == text.length && other == text) {
+          return b;
+        }
+      }
+    }
+    return null;
+  }
+
+  static bool _sameBytes(Uint8List a, Uint8List b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   Future<Book> addPdfBook({
     required String title,
     required Uint8List bytes,
     required int totalPages,
     String author = 'ملف PDF',
   }) async {
+    // نفس الملف موجود؟ منضيفش نسخة تانية — نرجّع الموجود بموضعه وعلاماته.
+    final same = findBookWithSameContent(bytes: bytes);
+    if (same != null) return same;
     final now = DateTime.now().millisecondsSinceEpoch;
     final book = Book(
       id: _newId(),
@@ -205,6 +238,9 @@ class AppStore extends ChangeNotifier {
         return bookById(old.id)!;
       }
     }
+    // نفس النص موجود؟ منضيفش نسخة تانية — نرجّع الموجود بموضعه وعلاماته.
+    final same = findBookWithSameContent(text: text);
+    if (same != null) return same;
     final book = Book(
       id: _newId(),
       title: title.trim().isEmpty ? 'كتاب نصي' : title.trim(),

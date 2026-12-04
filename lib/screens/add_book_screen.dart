@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
 
 import '../arabic.dart';
+import '../models.dart';
 import '../pagination.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -99,6 +100,14 @@ class _AddBookScreenState extends State<AddBookScreen>
     if (_tabs.index == 0) {
       if (_pdfBytes == null || _pdfPages == null) return;
       setState(() => _busy = true);
+      // نفس الملف موجود؟ منضيفش نسخة تانية.
+      final same = store.findBookWithSameContent(bytes: _pdfBytes);
+      if (same != null) {
+        if (!mounted) return;
+        setState(() => _busy = false);
+        _openExisting(same);
+        return;
+      }
       final book = await store.addPdfBook(
         title: _titleCtrl.text,
         bytes: _pdfBytes!,
@@ -114,6 +123,16 @@ class _AddBookScreenState extends State<AddBookScreen>
       final text = _textCtrl.text.trim();
       if (text.isEmpty) return;
       setState(() => _busy = true);
+      // نفس النص موجود؟ منضيفش نسخة تانية (إلا لو بيضيفه كفصل لكتاب).
+      final same = _asChapterBookId == null
+          ? store.findBookWithSameContent(text: text)
+          : null;
+      if (same != null) {
+        if (!mounted) return;
+        setState(() => _busy = false);
+        _openExisting(same);
+        return;
+      }
       final book = await store.addTextBook(
         title: _titleCtrl.text,
         text: text,
@@ -129,6 +148,21 @@ class _AddBookScreenState extends State<AddBookScreen>
             builder: (_) => ReaderScreen(store: store, bookId: book.id)),
       );
     }
+  }
+
+  /// الكتاب موجود بنفس المحتوى: منضيفش نسخة تانية، بنفتح الموجود بموضعه
+  /// وعلاماته، ونقول له إنه في مكتبته بالفعل.
+  void _openExisting(Book b) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(
+        'الكتاب ده موجود في مكتبتك بالفعل — فتحناه على آخر موضع',
+        style: const TextStyle(fontFamily: 'NotoKufiArabic'),
+      ),
+      duration: const Duration(seconds: 3),
+    ));
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => ReaderScreen(store: store, bookId: b.id)),
+    );
   }
 
   @override
