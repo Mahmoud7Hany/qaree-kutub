@@ -33,6 +33,15 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- pdf.js 3.11.174 محلي (web/pdfjs) — بدون CDN، يعمل أوفلاين -->
+  <script src="pdfjs/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.js';
+    var pdfRenderOptions = {
+      cMapUrl: 'pdfjs/cmaps/',
+      cMapPacked: true,
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
