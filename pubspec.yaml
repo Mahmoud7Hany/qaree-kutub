@@ -23,6 +23,11 @@ dependencies:
   # لا تبني مع Flutter 3.24 — راجع packages/pdfx/VENDORED.md.
   pdfx:
     path: packages/pdfx
+  # تحميل الخطوط وقت التشغيل على الويب فقط (من Google Fonts) —
+  # نسخة الويب على gh-pages بلا ملفات .ttf/.otf ثنائية
+  # (دفع snapshot نصي فقط)، وبدون هذا تظهر أيقونات Material
+  # كمربعات فاضية. على أندرويد الخطوط مضمّنة في الـ APK.
+  http: ^1.2.0
   # إبقاء الشاشة صاحية أثناء القراءة — مثبّت على 1.3.3 عمداً:
   # 1.4.0 يجرّ package_info_plus 9.x الذي يشترط AGP ‏>= 8.12.1
   # وGradle ‏>= 8.13 وKotlin 2.2.0، فيفشل بناء أندرويد مع قالب

@@ -213,28 +213,28 @@ class PageShapeSheet extends StatelessWidget {
                   // ---- شكل الصفحة ----
                   Text('شكل الصفحة', style: _labelStyle(colors)),
                   const SizedBox(height: 8),
-                  Row(
+                  // Chips بحجم المحتوى (Wrap) — الـ Row مع Expanded كان
+                  // يقصّ نص «ملاءمة العرض» لمربع (العرض المتاح أقل من
+                  // النص + علامة الصح عند الاختيار).
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       ('width', 'ملاءمة العرض'),
                       ('page', 'الصفحة كاملة'),
                       ('scroll', 'تمرير متصل'),
                     ].map((e) {
                       final selected = store.fitMode == e.$1;
-                      return Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ChoiceChip(
-                            label: Text(e.$2),
-                            selected: selected,
-                            selectedColor: colors.primary,
-                            labelStyle: TextStyle(
-                              fontFamily: 'NotoKufiArabic',
-                              fontSize: 12,
-                              color: selected ? Colors.white : colors.text,
-                            ),
-                            onSelected: (_) => store.fitMode = e.$1,
-                          ),
+                      return ChoiceChip(
+                        label: Text(e.$2),
+                        selected: selected,
+                        selectedColor: colors.primary,
+                        labelStyle: TextStyle(
+                          fontFamily: 'NotoKufiArabic',
+                          fontSize: 12,
+                          color: selected ? Colors.white : colors.text,
                         ),
+                        onSelected: (_) => store.fitMode = e.$1,
                       );
                     }).toList(),
                   ),

@@ -583,7 +583,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${arPercent(progress)} · فاضل ${arDigits(book.remainingPages)} صفحة',
+                  // المتبقي يُحسب لحظياً من الصفحة الحالية (_page) وليس
+                  // من book.remainingPages (قيمة الموديل المجمدة وقت الفتح).
+                  '${arPercent(progress)} · فاضل ${arDigits((book.totalPages - _page).clamp(0, book.totalPages))} صفحة',
                   style: TextStyle(
                     fontFamily: 'NotoKufiArabic',
                     fontWeight: FontWeight.bold,
@@ -1027,7 +1029,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
               _scrollFrac = max > 0
                   ? (_scrollCtrl.offset / max).clamp(0.0, 1.0)
                   : 0;
+              // الصفحة الحالية من موضع التمرير — بلا هذا التحديث يفضل
+              // الهيدر والعدّاد على صفحة الفتح رغم التمرير.
+              final approx = ((_scrollFrac * book.totalPages).floor() + 1)
+                  .clamp(1, book.totalPages);
+              if (approx != _page) {
+                _page = approx;
+                _pagesTurned++;
+              }
               _saveProgressNow();
+              if (mounted) setState(() {});
             }
             return false;
           },
@@ -1380,6 +1391,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
             _pagesTurned++;
           }
           _saveProgressNow();
+          // بلا setState يفضل الهيدر والعدّاد على صفحة الفتح.
+          if (mounted) setState(() {});
         }
         return false;
       },
