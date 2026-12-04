@@ -909,13 +909,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     // بيروح لتقليب الصفحة حتى لو فيه تحديد شغّال.
                     child: LayoutBuilder(
                       builder: (context, textBox) {
-                        final painter = TextPainter(
-                          text: TextSpan(
-                              text: pageText, style: _pageTextStyle(colors)),
-                          textDirection: directionOf(_text),
-                          textAlign: TextAlign.start,
-                          maxLines: null,
-                        )..layout(maxWidth: textBox.maxWidth);
+                        // النص اللي بيترسم هو نفسه اللي بيتحسب عليه موضع
+                        // الإصبع: بنرسم بنفس الـTextPainter بدل Text.rich،
+                        // لأن Text.rich كان بيورّث letterSpacing من
+                        // DefaultTextStyle (٠٫٢٥ في Material 3) فالسطور
+                        // تطلع بعرض مختلف عن الـpainter، والتحديد كان
+                        // بينزل سطر تحت كل ما تنزل في الصفحة.
+                        final painter = _pagePainter(
+                          context,
+                          pageText,
+                          index,
+                          marks,
+                          colors,
+                          textBox.maxWidth,
+                          isResumePage: isResumePage,
+                        );
                         final hasSel =
                             _selPage == index && _selEnd > _selStart;
                         final sel = hasSel
@@ -943,18 +951,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                   ),
                                 ),
                               Positioned.fill(
-                                child: Text.rich(
-                                  TextSpan(
-                                    children: _spansForPage(
-                                      pageText,
-                                      index,
-                                      marks,
-                                      colors,
-                                      isResumePage: isResumePage,
-                                    ),
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _TextPainterPainter(painter),
                                   ),
-                                  textDirection: directionOf(_text),
-                                  textAlign: TextAlign.start,
                                 ),
                               ),
                               if (sel != null)
@@ -1018,6 +1018,36 @@ class _ReaderScreenState extends State<ReaderScreen> {
         height: 1.9,
         color: colors.paperText,
       );
+
+  /// باني واحد للنص: نفس الـTextPainter بيترسم بيه وبيتحسب عليه موضع
+  /// الإصبع، فمستحيل يختلفوا عن بعض.
+  TextPainter _pagePainter(
+    BuildContext context,
+    String pageText,
+    int pageIndex,
+    List<BookmarkItem> marks,
+    QareeColors colors,
+    double maxWidth, {
+    bool isResumePage = false,
+  }) {
+    return TextPainter(
+      text: TextSpan(
+        style: _pageTextStyle(colors),
+        children: _spansForPage(
+          pageText,
+          pageIndex,
+          marks,
+          colors,
+          isResumePage: isResumePage,
+        ),
+      ),
+      textDirection: directionOf(_text),
+      textAlign: TextAlign.start,
+      maxLines: null,
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: const Locale('ar'),
+    )..layout(maxWidth: maxWidth);
+  }
 
   /// ضغط مطوّل: نحدد الجملة اللي تحت الإصبع.
   void _startSelection(
@@ -1264,16 +1294,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    RichText(
-                      textDirection: directionOf(_text),
-                      text: TextSpan(
-                        children: _spansForPage(
-                          pag.pages[index],
-                          index,
-                          marks,
-                          colors,
-                        ),
-                      ),
+                    // نفس باني النص المستخدم في وضع الصفحات، عشان الشكل
+                    // ما يختلفش بين الوضعين.
+                    LayoutBuilder(
+                      builder: (ctx, cons) {
+                        final p = _pagePainter(ctx, pag.pages[index], index,
+                            marks, colors, cons.maxWidth);
+                        return SizedBox(
+                          height: p.height,
+                          child: CustomPaint(
+                              painter: _TextPainterPainter(p)),
+                        );
+                      },
                     ),
                     const SizedBox(height: 8),
                     Center(
@@ -1889,6 +1921,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     );
   }
+}
+
+/// بيرسم نص الصفحة من نفس الـTextPainter اللي بيتحسب عليه موضع الإصبع.
+class _TextPainterPainter extends CustomPainter {
+  _TextPainterPainter(this.painter);
+  final TextPainter painter;
+
+  @override
+  void paint(Canvas canvas, Size size) => painter.paint(canvas, Offset.zero);
+
+  @override
+  bool shouldRepaint(_TextPainterPainter old) => old.painter != painter;
 }
 
 /// بيرسم خلفية التحديد فوق الكلمات المحددة بالظبط (مش مربع عام على الصفحة).
