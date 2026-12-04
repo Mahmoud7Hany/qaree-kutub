@@ -1408,9 +1408,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       transformationController: zoomCtrl,
                       minScale: 0.5,
                       maxScale: 4,
-                      // على صفحة فيها نص: السحب بإصبع واحد للتحديد،
-                      // والتكبير/التحريك بإصبعين (بلا هذا التحديد لا يبدأ).
-                      panEnabled: !hasTextLayer,
+                      // البان بإصبع واحد شغال زي ما هو — التحديد
+                      // بيبدأ بضغطة طويلة مش بسحب عادي.
+
                       child: Stack(
                         children: [
                           Image.memory(
@@ -1661,6 +1661,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           },
           onPointerUp: (e) {
             final held = DateTime.now().difference(_pdfLpStart);
+            debugPrint('PDFLP held=${held.inMilliseconds} d=${(e.localPosition - _pdfLpPos).distance.toStringAsFixed(1)} pos=${_pdfLpPos.dx.toStringAsFixed(0)},${_pdfLpPos.dy.toStringAsFixed(0)} scale=${scale.toStringAsFixed(3)}');
             if (held.inMilliseconds > 450 &&
                 (e.localPosition - _pdfLpPos).distance < 14) {
               _selectPdfLineAt(pageNo, _pdfLpPos, scale, info);
@@ -1707,14 +1708,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _selectPdfLineAt(
       int pageNo, Offset p, double scale, PdfTextPage info) {
     if (scale <= 0) return;
+    debugPrint('PDFHIT scan n=${info.items.length}');
     // إحداثيات الصفحة (نقاط) من موضع الإصبع جوه صندوق الصفحة نفسه.
     final pageX = p.dx / scale;
     final pageY = info.height - p.dy / scale;
     for (final it in info.items) {
-      if (pageX >= it.x - 3 &&
-          pageX <= it.x + it.w + 3 &&
-          pageY >= it.y - it.h &&
-          pageY <= it.y + it.h * 0.4) {
+      // نافذة السطر: من فوقه بمسافة سطر لنصه، وبنقبل النص اللي فوق
+      // الخط واللي تحته لأن الإصبع مش بيتحط على البيزلاين بالظبط.
+      if (pageX >= it.x - 6 &&
+          pageX <= it.x + it.w + 6 &&
+          pageY >= it.y - it.h * 1.3 &&
+          pageY <= it.y + it.h * 1.0) {
+        debugPrint('PDFHIT ok pageY=${pageY.toStringAsFixed(0)} pageX=${pageX.toStringAsFixed(0)}');
         _pdfSelPage = pageNo;
         _pdfSel.value = it.text.trim();
         return;
