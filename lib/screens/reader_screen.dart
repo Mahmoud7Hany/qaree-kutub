@@ -511,6 +511,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Widget _topBar(QareeColors colors, Book book, int pageNo) {
+    // علامة الصفحة لازم تبان في الهيدر: أيقونة مليانة لو الصفحة دي معلّمة.
+    final hasMark = store.bookmarksOnPage(book.id, pageNo).isNotEmpty;
     return SafeArea(
       bottom: false,
       child: Container(
@@ -561,8 +563,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
               onPressed: _openShapeSheet,
             ),
             IconButton(
-              icon: const Icon(Icons.bookmark_add_outlined),
-              tooltip: 'علّم هنا',
+              icon: Icon(
+                  hasMark ? Icons.bookmark : Icons.bookmark_add_outlined,
+                  color: hasMark ? colors.gold : null),
+              tooltip: hasMark ? 'الصفحة معلّمة' : 'علّم هنا',
               onPressed: () => _addBookmarkHere(),
             ),
             IconButton(
@@ -834,14 +838,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
         clipBehavior: Clip.antiAlias,
         child: Stack(
           children: [
-            // شريط ذهبي (ribbon) على جنب الصفحة كعلامة مكان
-            Positioned(
-              top: 0,
-              right: store.isRtl ? 14 : null,
-              left: store.isRtl ? null : 14,
-              child: Icon(Icons.bookmark,
-                  size: 44, color: colors.gold),
-            ),
+            // علامة الصفحة: شريط ذهبي رفيع أعلى الصفحة. الشريط الزخرفي القديم
+            // (أيقونة bookmark كبيرة) اتشال لأنه كان بيركب على أول سطر من النص
+            // وبيبوّظ العنوان في الصفحة.
+            // علامة صفحة بدون جملة: شريط أعلى الصفحة — نفس فكرة مسار الـ PDF.
+            // من غيره الضغط على «علّم هنا» كان بيدي توست ثانية وبعدها مفيش أثر.
+            for (final m in marks.where((m) => m.quote.isEmpty))
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    height: _flashBookmarkId == m.id ? 9 : 5,
+                    color: _flashBookmarkId == m.id
+                        ? const Color(0xCCFFD54F)
+                        : colors.gold,
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
               child: Column(
@@ -1238,13 +1253,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   }).toList(),
                 ),
               ),
-            ),
-            // شريط ذهبي على جنب الصفحة
-            Positioned(
-              top: 0,
-              right: store.isRtl ? 14 : null,
-              left: store.isRtl ? null : 14,
-              child: Icon(Icons.bookmark, size: 44, color: colors.gold),
             ),
             if (isResumePage)
               Positioned(
