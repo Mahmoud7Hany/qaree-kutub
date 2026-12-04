@@ -396,7 +396,7 @@ class _AddBookScreenState extends State<AddBookScreen>
         const SizedBox(height: 8),
         Text(
           estPages > 0
-              ? 'هيتقسّم على ${arDigits(estPages)} صفحة على مقاس شاشتك'
+              ? 'حوالي ${arDigits(estPages)} صفحة على مقاس شاشتك'
               : 'الصق نصاً لعرض عدد الصفحات المتوقع',
           textAlign: TextAlign.center,
           style: TextStyle(
