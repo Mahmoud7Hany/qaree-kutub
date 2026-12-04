@@ -82,15 +82,21 @@ class _AddBookScreenState extends State<AddBookScreen>
         _pdfName = file.name;
         _pdfPages = pages;
         if (_titleCtrl.text.isEmpty) {
-          _titleCtrl.text =
-              file.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
+          // اسم الملف بيبقى عنوان مبدئي: من غيّر الشرطة السفلية والشرطات
+          // لمسافات، ومن غيّر الامتداد.
+          _titleCtrl.text = file.name
+              .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+              .replaceAll(RegExp(r'[_-]+'), ' ')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
         }
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('الملف مش PDF صالح: $e',
-              style: const TextStyle(fontFamily: 'NotoKufiArabic'))));
+      debugPrint('PDF open failed: $e');
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('الملف مش PDF صالح — جرّب ملف تاني',
+              style: TextStyle(fontFamily: 'NotoKufiArabic'))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -173,8 +179,12 @@ class _AddBookScreenState extends State<AddBookScreen>
         ? 0
         : estimatePages(
             _textCtrl.text,
-            width: size.width - 64,
-            height: size.height * 0.55,
+            // نفس صندوق القارئ بالظبط (عرض − ٤٨، ارتفاع − ٩٦) عشان الرقم
+            // اللي بنوعد بيه هنا يساوي عدد الصفحات الفعلي بعد الفتح.
+            width: size.width - 48,
+            height: size.height -
+                96 -
+                MediaQuery.paddingOf(context).vertical,
             fontSize: store.baseFontSize,
           );
     final isPdf = _tabs.index == 0;
