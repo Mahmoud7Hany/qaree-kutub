@@ -1,0 +1,367 @@
+// شاشة «ضيف كتاب» — تاب «ملف PDF» و«كتاب من نص».
+// عنوان + نص + سطر «هيتقسّم على N صفحة على مقاس شاشتك» (يُحسَب فعلياً)
+// + خيار «ضيفه كفصل جديد» + زر «حوّله لكتاب».
+library;
+
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:pdfx/pdfx.dart';
+
+import '../arabic.dart';
+import '../pagination.dart';
+import '../store.dart';
+import '../theme.dart';
+import 'reader_screen.dart';
+
+class AddBookScreen extends StatefulWidget {
+  final AppStore store;
+  final int initialTab;
+  const AddBookScreen({super.key, required this.store, this.initialTab = 0});
+
+  @override
+  State<AddBookScreen> createState() => _AddBookScreenState();
+}
+
+class _AddBookScreenState extends State<AddBookScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  final _titleCtrl = TextEditingController();
+  final _textCtrl = TextEditingController();
+  final _chapterCtrl = TextEditingController();
+  Uint8List? _pdfBytes;
+  String? _pdfName;
+  int? _pdfPages;
+  bool _busy = false;
+  String? _asChapterBookId;
+
+  AppStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(
+        length: 2, vsync: this, initialIndex: widget.initialTab);
+    _tabs.addListener(() => setState(() {}));
+    _textCtrl.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _titleCtrl.dispose();
+    _textCtrl.dispose();
+    _chapterCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPdf() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+      withData: true,
+    );
+    if (res == null || res.files.isEmpty) return;
+    final file = res.files.first;
+    if (file.bytes == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('تعذّرت قراءة الملف',
+              style: TextStyle(fontFamily: 'NotoKufiArabic'))));
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final doc = await PdfDocument.openData(file.bytes!);
+      final pages = doc.pagesCount;
+      await doc.close();
+      setState(() {
+        _pdfBytes = file.bytes;
+        _pdfName = file.name;
+        _pdfPages = pages;
+        if (_titleCtrl.text.isEmpty) {
+          _titleCtrl.text =
+              file.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('الملف مش PDF صالح: $e',
+              style: const TextStyle(fontFamily: 'NotoKufiArabic'))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_tabs.index == 0) {
+      if (_pdfBytes == null || _pdfPages == null) return;
+      setState(() => _busy = true);
+      final book = await store.addPdfBook(
+        title: _titleCtrl.text,
+        bytes: _pdfBytes!,
+        totalPages: _pdfPages!,
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+            builder: (_) => ReaderScreen(store: store, bookId: book.id)),
+      );
+    } else {
+      final text = _textCtrl.text.trim();
+      if (text.isEmpty) return;
+      setState(() => _busy = true);
+      final book = await store.addTextBook(
+        title: _titleCtrl.text,
+        text: text,
+        existingBookId: _asChapterBookId,
+        chapterTitle: _chapterCtrl.text.trim().isEmpty
+            ? null
+            : _chapterCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+            builder: (_) => ReaderScreen(store: store, bookId: book.id)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
+    final size = MediaQuery.of(context).size;
+    final estPages = _textCtrl.text.trim().isEmpty
+        ? 0
+        : estimatePages(
+            _textCtrl.text,
+            width: size.width - 64,
+            height: size.height * 0.55,
+            fontSize: store.baseFontSize,
+          );
+    final isPdf = _tabs.index == 0;
+    final canSave = isPdf
+        ? _pdfBytes != null
+        : _textCtrl.text.trim().isNotEmpty;
+    final textBooks =
+        store.books.where((b) => b.kind == 'text').toList();
+
+    return Scaffold(
+      backgroundColor: colors.background,
+      appBar: AppBar(
+        backgroundColor: colors.background,
+        title: const Text('ضيف كتاب',
+            style: TextStyle(
+                fontFamily: 'NotoKufiArabic', fontWeight: FontWeight.bold)),
+        bottom: TabBar(
+          controller: _tabs,
+          labelColor: colors.primary,
+          unselectedLabelColor: colors.muted,
+          indicatorColor: colors.primary,
+          labelStyle: const TextStyle(
+              fontFamily: 'NotoKufiArabic', fontWeight: FontWeight.bold),
+          tabs: const [
+            Tab(icon: Icon(Icons.picture_as_pdf), text: 'ملف PDF'),
+            Tab(icon: Icon(Icons.text_fields), text: 'كتاب من نص'),
+          ],
+        ),
+      ),
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _titleCtrl,
+                decoration: InputDecoration(
+                  labelText: 'عنوان الكتاب',
+                  labelStyle:
+                      const TextStyle(fontFamily: 'NotoKufiArabic'),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  filled: true,
+                  fillColor: colors.card,
+                ),
+                style: TextStyle(
+                    fontFamily: 'NotoKufiArabic', color: colors.text),
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: isPdf
+                    ? _pdfPane(colors)
+                    : _textPane(colors, estPages),
+              ),
+              if (!isPdf && textBooks.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Checkbox(
+                      value: _asChapterBookId != null,
+                      activeColor: colors.primary,
+                      onChanged: (v) => setState(() {
+                        _asChapterBookId =
+                            v == true ? textBooks.first.id : null;
+                      }),
+                    ),
+                    const Text('ضيفه كفصل جديد',
+                        style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                  ],
+                ),
+                if (_asChapterBookId != null) ...[
+                  DropdownButtonFormField<String>(
+                    value: _asChapterBookId,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16)),
+                      filled: true,
+                      fillColor: colors.card,
+                    ),
+                    items: textBooks
+                        .map((b) => DropdownMenuItem(
+                              value: b.id,
+                              child: Text(b.title,
+                                  style: const TextStyle(
+                                      fontFamily: 'NotoKufiArabic')),
+                            ))
+                        .toList(),
+                    onChanged: (v) =>
+                        setState(() => _asChapterBookId = v),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _chapterCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'عنوان الفصل الجديد',
+                      labelStyle: const TextStyle(
+                          fontFamily: 'NotoKufiArabic'),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      filled: true,
+                      fillColor: colors.card,
+                    ),
+                    style: TextStyle(
+                        fontFamily: 'NotoKufiArabic', color: colors.text),
+                  ),
+                ],
+              ],
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: canSave && !_busy ? _save : null,
+                child: _busy
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2),
+                      )
+                    : Text(isPdf ? 'ضيف الكتاب' : 'حوّله لكتاب'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pdfPane(QareeColors colors) {
+    return InkWell(
+      onTap: _pickPdf,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: colors.line, style: BorderStyle.solid),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.picture_as_pdf,
+                size: 64, color: colors.primary.withOpacity(0.7)),
+            const SizedBox(height: 12),
+            Text(
+              _pdfName ?? 'اضغط لاختيار ملف PDF من جهازك',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'NotoKufiArabic',
+                fontWeight: FontWeight.bold,
+                color: colors.text,
+              ),
+            ),
+            if (_pdfPages != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'عدد الصفحات: ${arDigits(_pdfPages!)}',
+                style: TextStyle(
+                  fontFamily: 'NotoKufiArabic',
+                  color: colors.muted,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              'يتخزن على جهازك بس — من غير نت',
+              style: TextStyle(
+                fontFamily: 'NotoKufiArabic',
+                color: colors.muted,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _textPane(QareeColors colors, int estPages) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _textCtrl,
+            maxLines: null,
+            expands: true,
+            textAlignVertical: TextAlignVertical.top,
+            decoration: InputDecoration(
+              hintText: 'الصق النص هنا أو اكتبه…',
+              hintStyle:
+                  const TextStyle(fontFamily: 'NotoKufiArabic'),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              filled: true,
+              fillColor: colors.card,
+            ),
+            style: TextStyle(
+              fontFamily: 'NotoNaskhArabic',
+              fontSize: 17,
+              height: 1.9,
+              color: colors.text,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          estPages > 0
+              ? 'هيتقسّم على ${arDigits(estPages)} صفحة على مقاس شاشتك'
+              : 'الصق نصاً لعرض عدد الصفحات المتوقع',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: 'NotoKufiArabic',
+            color: colors.primary,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    );
+  }
+}

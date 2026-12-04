@@ -1,0 +1,463 @@
+// مخزن التطبيق — Hive محلي 100% (على الويب يستخدم IndexedDB).
+// صناديق: books (خرائط الكتب) / pdfs (بايتات PDF) / bookmarks / settings / stats / thumbs
+// لا سيرفر ولا حساب ولا Firebase.
+library;
+
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+import 'arabic.dart';
+import 'models.dart';
+import 'sample_text.dart';
+
+class AppStore extends ChangeNotifier {
+  static const version = 'v1.0.0';
+
+  late Box _books;
+  late Box _pdfs;
+  late Box _bookmarks;
+  late Box _settings;
+  late Box _stats;
+  late Box _thumbs;
+  bool _ready = false;
+  bool get ready => _ready;
+
+  Future<void> init() async {
+    await Hive.initFlutter();
+    await _openBoxes();
+  }
+
+  /// تهيئة للاختبارات فقط — Hive على مجلد مؤقت بلا path_provider.
+  Future<void> initForTest(String path) async {
+    Hive.init(path);
+    await _openBoxes();
+  }
+
+  Future<void> _openBoxes() async {
+    _books = await Hive.openBox('books');
+    _pdfs = await Hive.openBox('pdfs');
+    _bookmarks = await Hive.openBox('bookmarks');
+    _settings = await Hive.openBox('settings');
+    _stats = await Hive.openBox('stats');
+    _thumbs = await Hive.openBox('thumbs');
+    _ready = true;
+    notifyListeners();
+  }
+
+  // ---------------- الإعدادات ----------------
+  T _get<T>(String key, T fallback) {
+    final v = _settings.get(key);
+    return v is T ? v : fallback;
+  }
+
+  void _set(String key, Object value) {
+    _settings.put(key, value);
+    notifyListeners();
+  }
+
+  String get themeKey => _get<String>('theme', 'day');
+  set themeKey(String v) => _set('theme', v);
+
+  /// سطوع الشاشة 0.4..1.0 — -1 يعني تلقائي حسب وقت اليوم
+  double get brightness => _get<double>('brightness', -1);
+  set brightness(double v) => _set('brightness', v);
+
+  double effectiveBrightness() {
+    final b = brightness;
+    if (b >= 0) return b;
+    final h = DateTime.now().hour;
+    if (h >= 22 || h < 6) return 0.55;
+    if (h >= 18) return 0.8;
+    return 1.0;
+  }
+
+  double get fontScale => _get<double>('fontScale', 1.0);
+  set fontScale(double v) => _set('fontScale', v.clamp(0.8, 1.6));
+
+  double get baseFontSize => 18 * fontScale;
+
+  int get flipSpeedMs => _get<int>('flipSpeedMs', 450);
+  set flipSpeedMs(int v) => _set('flipSpeedMs', v);
+
+  bool get flipAnimationOff => flipSpeedMs <= 0;
+
+  String get direction => _get<String>('direction', 'rtl');
+  set direction(String v) => _set('direction', v);
+  bool get isRtl => direction == 'rtl';
+
+  String get fitMode => _get<String>('fitMode', 'width');
+  set fitMode(String v) => _set('fitMode', v);
+
+  bool get focusMode => _get<bool>('focusMode', false);
+  set focusMode(bool v) => _set('focusMode', v);
+
+  bool get wakeLock => _get<bool>('wakeLock', true);
+  set wakeLock(bool v) => _set('wakeLock', v);
+
+  String get sortMode => _get<String>('sortMode', 'recent');
+  set sortMode(String v) => _set('sortMode', v);
+
+  int get dailyGoalMinutes => _get<int>('dailyGoalMinutes', 30);
+  set dailyGoalMinutes(int v) => _set('dailyGoalMinutes', v.clamp(5, 240));
+
+  // ---------------- الكتب ----------------
+  List<Book> get books {
+    final list = _books.values
+        .map((e) => Book.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    if (sortMode == 'alpha') {
+      list.sort((a, b) => a.title.compareTo(b.title));
+    } else {
+      list.sort((a, b) => b.lastOpenedAt.compareTo(a.lastOpenedAt));
+    }
+    return list;
+  }
+
+  Book? get lastBook {
+    final list = books;
+    if (list.isEmpty) return null;
+    final withProgress =
+        list.where((b) => b.lastOpenedAt > 0).toList(growable: false);
+    return withProgress.isEmpty ? list.first : withProgress.first;
+  }
+
+  Book? bookById(String id) {
+    final m = _books.get(id);
+    if (m == null) return null;
+    return Book.fromMap(Map<String, dynamic>.from(m as Map));
+  }
+
+  String? textOf(String bookId) {
+    final m = _books.get(bookId);
+    if (m == null) return null;
+    return Book.textOf(Map<String, dynamic>.from(m as Map));
+  }
+
+  Uint8List? pdfBytesOf(String bookId) {
+    final v = _pdfs.get(bookId);
+    return v is Uint8List ? v : null;
+  }
+
+  Uint8List? thumbOf(String bookId) {
+    final v = _thumbs.get(bookId);
+    return v is Uint8List ? v : null;
+  }
+
+  void saveThumb(String bookId, Uint8List bytes) => _thumbs.put(bookId, bytes);
+
+  String _newId() =>
+      '${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(9999)}';
+
+  Future<Book> addPdfBook({
+    required String title,
+    required Uint8List bytes,
+    required int totalPages,
+    String author = 'ملف PDF',
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final book = Book(
+      id: _newId(),
+      title: title.trim().isEmpty ? 'كتاب PDF' : title.trim(),
+      author: author,
+      kind: 'pdf',
+      totalPages: totalPages,
+      lastOpenedAt: now,
+      createdAt: now,
+      colorSeed: Random().nextInt(1 << 30),
+    );
+    await _pdfs.put(book.id, bytes);
+    await _books.put(book.id, book.toMap());
+    notifyListeners();
+    return book;
+  }
+
+  Future<Book> addTextBook({
+    required String title,
+    required String text,
+    String author = 'كتاب نصي',
+    String? existingBookId,
+    String? chapterTitle,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (existingBookId != null) {
+      // إضافة كفصل جديد لكتاب موجود
+      final old = bookById(existingBookId);
+      if (old != null && old.kind == 'text') {
+        final oldText = textOf(old.id) ?? '';
+        final merged = oldText.isEmpty
+            ? text
+            : '$oldText\n\n$chapterTitle\n$text';
+        final map = Map<String, dynamic>.from(_books.get(old.id) as Map);
+        map['text'] = merged;
+        final chapters = List<Chapter>.from(old.chapters)
+          ..add(Chapter(
+              title: chapterTitle ?? 'فصل جديد',
+              startPage: 1,
+              charOffset: oldText.length));
+        map['chapters'] =
+            chapters.map((c) => c.toMap()).toList(growable: false);
+        map['totalPages'] = 1; // تُحسَب عند أول فتح بعد إعادة التقسيم
+        await _books.put(old.id, map);
+        notifyListeners();
+        return bookById(old.id)!;
+      }
+    }
+    final book = Book(
+      id: _newId(),
+      title: title.trim().isEmpty ? 'كتاب نصي' : title.trim(),
+      author: author,
+      kind: 'text',
+      totalPages: 1, // تُحسَب عند أول فتح بعد التقسيم
+      lastOpenedAt: now,
+      createdAt: now,
+      colorSeed: Random().nextInt(1 << 30),
+    );
+    final map = book.toMap()..['text'] = text;
+    await _books.put(book.id, map);
+    notifyListeners();
+    return book;
+  }
+
+  /// كتاب نصي تجريبي طويل — زر «جرّب بكتاب نص تجريبي».
+  Future<Book> addSampleBook() async {
+    final book = await addTextBook(
+      title: 'رحلة في عالم القراءة',
+      text: sampleLongText,
+      author: 'كتاب تجريبي',
+    );
+    return book;
+  }
+
+  Future<void> deleteBook(String id) async {
+    await _books.delete(id);
+    await _pdfs.delete(id);
+    await _thumbs.delete(id);
+    final keys = _bookmarks.keys
+        .where((k) => (_bookmarks.get(k) as Map)['bookId'] == id)
+        .toList();
+    for (final k in keys) {
+      await _bookmarks.delete(k);
+    }
+    notifyListeners();
+  }
+
+  /// حفظ مكان القراءة فوراً: صفحة + موضع تمرير + موضع حرف (للنص).
+  Future<void> saveProgress(
+    String bookId, {
+    required int page,
+    double scrollFraction = 0,
+    int charOffset = 0,
+    int? totalPages,
+  }) async {
+    final m = _books.get(bookId);
+    if (m == null) return;
+    final map = Map<String, dynamic>.from(m as Map);
+    map['currentPage'] = page;
+    map['scrollFraction'] = scrollFraction.clamp(0.0, 1.0);
+    if (charOffset > 0) map['charOffset'] = charOffset;
+    if (totalPages != null) map['totalPages'] = totalPages;
+    map['lastOpenedAt'] = DateTime.now().millisecondsSinceEpoch;
+    await _books.put(bookId, map);
+    notifyListeners();
+  }
+
+  /// تحديث عدد صفحات الكتاب بعد التقسيم/الرندر + تحديث الفصول.
+  Future<void> updateTotalPages(
+      String bookId, int totalPages, List<Chapter> chapters) async {
+    final m = _books.get(bookId);
+    if (m == null) return;
+    final map = Map<String, dynamic>.from(m as Map);
+    map['totalPages'] = totalPages;
+    map['chapters'] = chapters.map((c) => c.toMap()).toList();
+    await _books.put(bookId, map);
+    notifyListeners();
+  }
+
+  // ---------------- العلامات ----------------
+  List<BookmarkItem> bookmarksOf(String bookId) {
+    final list = _bookmarks.values
+        .map((e) => BookmarkItem.fromMap(Map<String, dynamic>.from(e as Map)))
+        .where((b) => b.bookId == bookId)
+        .toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  List<BookmarkItem> bookmarksOnPage(String bookId, int page) =>
+      bookmarksOf(bookId).where((b) => b.page == page).toList();
+
+  Future<BookmarkItem> addBookmark({
+    required String bookId,
+    required int page,
+    double yFraction = 0,
+    int charOffset = 0,
+    String quote = '',
+    String note = '',
+    String chapter = '',
+  }) async {
+    final item = BookmarkItem(
+      id: _newId(),
+      bookId: bookId,
+      page: page,
+      yFraction: yFraction,
+      charOffset: charOffset,
+      quote: quote,
+      note: note,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      chapter: chapter,
+    );
+    await _bookmarks.put(item.id, item.toMap());
+    notifyListeners();
+    return item;
+  }
+
+  Future<void> updateBookmarkNote(String id, String note) async {
+    final m = _bookmarks.get(id);
+    if (m == null) return;
+    final map = Map<String, dynamic>.from(m as Map);
+    map['note'] = note;
+    await _bookmarks.put(id, map);
+    notifyListeners();
+  }
+
+  Future<void> deleteBookmark(String id) async {
+    await _bookmarks.delete(id);
+    notifyListeners();
+  }
+
+  // ---------------- الإحصائيات ----------------
+  Map<String, dynamic> _days() {
+    final v = _stats.get('days');
+    if (v is Map) return Map<String, dynamic>.from(v);
+    return {};
+  }
+
+  void recordReading({required int seconds, int pagesTurned = 0}) {
+    if (seconds <= 0 && pagesTurned <= 0) return;
+    final days = _days();
+    final key = dayKey(DateTime.now());
+    final d = Map<String, dynamic>.from(days[key] as Map? ?? {});
+    d['minutes'] = ((d['minutes'] ?? 0) as num).toDouble() + seconds / 60.0;
+    d['pages'] = ((d['pages'] ?? 0) as int) + pagesTurned;
+    days[key] = d;
+    _stats.put('days', days);
+    notifyListeners();
+  }
+
+  double todayMinutes() {
+    final d = _days()[dayKey(DateTime.now())];
+    if (d is Map) return ((d['minutes'] ?? 0) as num).toDouble();
+    return 0;
+  }
+
+  int todayPages() {
+    final d = _days()[dayKey(DateTime.now())];
+    if (d is Map) return (d['pages'] ?? 0) as int;
+    return 0;
+  }
+
+  /// سلسلة الأيام المتتالية (حتى اليوم أو أمس).
+  int streakDays() {
+    final days = _days();
+    var streak = 0;
+    var cursor = DateTime.now();
+    // لو اليوم لسه بلا قراءة، ابدأ من أمس
+    if (((days[dayKey(cursor)] as Map?)?['minutes'] ?? 0) == 0) {
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    while (true) {
+      final d = days[dayKey(cursor)];
+      final minutes = d is Map ? ((d['minutes'] ?? 0) as num).toDouble() : 0.0;
+      if (minutes > 0) {
+        streak++;
+        cursor = cursor.subtract(const Duration(days: 1));
+      } else {
+        break;
+      }
+      if (streak > 365) break;
+    }
+    return streak;
+  }
+
+  // ---------------- الصيانة ----------------
+  /// مسح كل البيانات — للاختبارات فقط.
+  /// الـ flush قبل المسح مهم: كتابات سابقة معلّقة (من زون اختبار وهمي)
+  /// لازم تتثبت الأول، وإلا سلسلة كتابة Hive بتفضل مستنية.
+  Future<void> clearAll() async {
+    for (final b in [_books, _pdfs, _bookmarks, _settings, _stats, _thumbs]) {
+      await b.flush();
+      await b.clear();
+    }
+    notifyListeners();
+  }
+
+  // ---------------- النسخ الاحتياطي ----------------
+  String exportJson() {
+    final data = {
+      'app': 'qaree-kutub',
+      'version': version,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'settings': Map<String, dynamic>.from(
+          _settings.toMap().map((k, v) => MapEntry(k.toString(), v))),
+      'books': _books.values
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(),
+      'bookmarks': _bookmarks.values
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(),
+      'stats': Map<String, dynamic>.from(
+          _stats.toMap().map((k, v) => MapEntry(k.toString(), v))),
+      // بايتات PDF مشفّرة base64 (قد تكون كبيرة)
+      'pdfs': _pdfs.toMap().map((k, v) =>
+          MapEntry(k.toString(), base64Encode(v as Uint8List))),
+    };
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+
+  Future<(int books, int bookmarks)> importJson(String jsonText) async {
+    final data = jsonDecode(jsonText) as Map<String, dynamic>;
+    var booksCount = 0;
+    var marksCount = 0;
+    final settings = data['settings'];
+    if (settings is Map) {
+      for (final e in settings.entries) {
+        await _settings.put(e.key.toString(), e.value);
+      }
+    }
+    final books = data['books'];
+    if (books is List) {
+      for (final b in books) {
+        final m = Map<String, dynamic>.from(b as Map);
+        await _books.put(m['id'].toString(), m);
+        booksCount++;
+      }
+    }
+    final marks = data['bookmarks'];
+    if (marks is List) {
+      for (final b in marks) {
+        final m = Map<String, dynamic>.from(b as Map);
+        await _bookmarks.put(m['id'].toString(), m);
+        marksCount++;
+      }
+    }
+    final pdfs = data['pdfs'];
+    if (pdfs is Map) {
+      for (final e in pdfs.entries) {
+        try {
+          await _pdfs.put(e.key.toString(), base64Decode(e.value as String));
+        } catch (_) {}
+      }
+    }
+    final stats = data['stats'];
+    if (stats is Map) {
+      for (final e in stats.entries) {
+        await _stats.put(e.key.toString(), e.value);
+      }
+    }
+    notifyListeners();
+    return (booksCount, marksCount);
+  }
+}

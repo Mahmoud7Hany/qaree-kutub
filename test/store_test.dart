@@ -1,0 +1,122 @@
+// اختبارات المخزن: كتب نصية، حفظ مكان دقيق، علامات وفلاتر، إحصائيات، نسخ احتياطي.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:qaree_kutub/store.dart';
+
+void main() {
+  late AppStore store;
+  late Directory tmp;
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('qaree-test-');
+    store = AppStore();
+    await store.initForTest(tmp.path);
+  });
+
+  tearDown(() async {
+    await Hive.close();
+    await tmp.delete(recursive: true);
+  });
+
+  test('إضافة كتاب نصي وحفظ مكان دقيق واسترجاعه', () async {
+    final book = await store.addTextBook(
+      title: 'كتاب الاختبار',
+      text: 'نص طويل للاختبار. ' * 100,
+    );
+    expect(store.books.length, 1);
+    await store.saveProgress(
+      book.id,
+      page: 5,
+      scrollFraction: 0.5,
+      charOffset: 1234,
+      totalPages: 12,
+    );
+    final again = store.bookById(book.id)!;
+    expect(again.currentPage, 5);
+    expect(again.scrollFraction, 0.5);
+    expect(again.charOffset, 1234);
+    expect(again.progress, greaterThan(0));
+  });
+
+  test('علامات: إضافة وفلترة وحذف وتعديل ملاحظة', () async {
+    final book = await store.addTextBook(
+      title: 'كتاب العلامات',
+      text: 'نص. ' * 50,
+    );
+    await store.addBookmark(
+      bookId: book.id,
+      page: 2,
+      quote: 'جملة أولى مهمة',
+      note: '',
+    );
+    await store.addBookmark(
+      bookId: book.id,
+      page: 3,
+      quote: 'جملة ثانية',
+      note: 'ملاحظة للمراجعة',
+    );
+    final all = store.bookmarksOf(book.id);
+    expect(all.length, 2);
+    expect(all.where((b) => b.hasNote).length, 1);
+    expect(store.bookmarksOnPage(book.id, 2).length, 1);
+    final withNote = all.firstWhere((b) => b.hasNote);
+    await store.updateBookmarkNote(withNote.id, 'ملاحظة معدلة');
+    expect(store.bookmarksOf(book.id)
+        .firstWhere((b) => b.id == withNote.id)
+        .note, 'ملاحظة معدلة');
+    await store.deleteBookmark(all.first.id);
+    expect(store.bookmarksOf(book.id).length, 1);
+  });
+
+  test('إحصائيات: دقائق اليوم وسلسلة الأيام', () async {
+    store.recordReading(seconds: 1800, pagesTurned: 12);
+    expect(store.todayMinutes(), closeTo(30, 0.01));
+    expect(store.todayPages(), 12);
+    expect(store.streakDays(), 1);
+  });
+
+  test('نسخ احتياطي: تصدير ثم استيراد في مخزن جديد', () async {
+    final book = await store.addTextBook(
+      title: 'كتاب النسخة',
+      text: 'نص النسخة. ' * 20,
+    );
+    await store.addBookmark(
+      bookId: book.id,
+      page: 1,
+      quote: 'جملة محفوظة',
+      note: 'ملاحظة',
+    );
+    final json = store.exportJson();
+    expect(json, contains('كتاب النسخة'));
+
+    final tmp2 = await Directory.systemTemp.createTemp('qaree-test-2-');
+    final store2 = AppStore();
+    await store2.initForTest(tmp2.path);
+    final (books, marks) = await store2.importJson(json);
+    expect(books, 1);
+    expect(marks, 1);
+    expect(store2.books.first.title, 'كتاب النسخة');
+    expect(store2.bookmarksOf(book.id).first.quote, 'جملة محفوظة');
+    await Hive.close();
+    await tmp2.delete(recursive: true);
+  });
+
+  test('إضافة فصل جديد لكتاب موجود', () async {
+    final book = await store.addTextBook(
+      title: 'كتاب الفصول',
+      text: 'الفصل الأول. ' * 20,
+    );
+    final updated = await store.addTextBook(
+      title: 'ignored',
+      text: 'نص الفصل الثاني. ' * 20,
+      existingBookId: book.id,
+      chapterTitle: 'الفصل الثاني',
+    );
+    expect(updated.id, book.id);
+    expect(updated.chapters.length, 1);
+    expect(updated.chapters.first.title, 'الفصل الثاني');
+    expect((store.textOf(book.id) ?? '').contains('نص الفصل الثاني'), true);
+  });
+}

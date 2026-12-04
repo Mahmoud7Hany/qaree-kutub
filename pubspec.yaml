@@ -1,0 +1,52 @@
+name: qaree_kutub
+description: "قارئ كتب — تطبيق قراءة عربي أوفلاين بالكامل"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  # تخزين محلي 100% (يعمل على أندرويد والويب — Hive على الويب يستخدم IndexedDB)
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  path_provider: ^2.1.5
+  # اختيار ملفات PDF وملفات النسخ الاحتياطي
+  file_picker: ^8.1.2
+  # عرض PDF أوفلاين — رندر الصفحات كصور
+  pdfx: 2.9.2
+  # إبقاء الشاشة صاحية أثناء القراءة
+  wakelock_plus: ^1.2.7
+  # سطوع الشاشة (أندرويد) — مع طبقة تعتيم كبديل على الويب
+  screen_brightness: ^2.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/icon/icon.svg
+    - assets/icon/icon.png
+    - assets/fonts/
+
+  fonts:
+    - family: NotoKufiArabic
+      fonts:
+        - asset: assets/fonts/NotoKufiArabic-Regular.ttf
+        - asset: assets/fonts/NotoKufiArabic-Bold.ttf
+          weight: 700
+    - family: NotoNaskhArabic
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic-Regular.ttf
+        - asset: assets/fonts/NotoNaskhArabic-Bold.ttf
+          weight: 700

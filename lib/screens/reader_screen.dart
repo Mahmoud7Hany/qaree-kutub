@@ -1,0 +1,1387 @@
+// القارئ — قلب التطبيق.
+// صفحات نصية مقسّمة (تقليب 3D بـ PageView + transform) أو PDF مرندر كصور (pdfx).
+// حفظ فوري للمكان (صفحة + موضع تمرير + موضع حرف)، استئناف دقيق،
+// علامات على جمل بضغط مطوّل، قفز سلس للعلامة مع وميض، وضع تركيز، سطوع، إبقاء الشاشة صاحية.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:pdfx/pdfx.dart';
+import 'package:screen_brightness/screen_brightness.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../arabic.dart';
+import '../models.dart';
+import '../pagination.dart';
+import '../store.dart';
+import '../theme.dart';
+import 'bookmarks_screen.dart';
+import 'page_sheet.dart';
+
+class ReaderScreen extends StatefulWidget {
+  final AppStore store;
+  final String bookId;
+  final BookmarkItem? jumpToBookmark;
+
+  const ReaderScreen({
+    super.key,
+    required this.store,
+    required this.bookId,
+    this.jumpToBookmark,
+  });
+
+  @override
+  State<ReaderScreen> createState() => _ReaderScreenState();
+}
+
+class _ReaderScreenState extends State<ReaderScreen> {
+  AppStore get store => widget.store;
+
+  Book? _book;
+  String _text = '';
+  Pagination? _pagination;
+  Size? _pageSize; // مقاس صندوق الصفحة النصية (لإعادة التقسيم)
+  double _lastFontScale = 1;
+
+  PdfDocument? _pdfDoc;
+  final Map<int, Uint8List> _imgCache = {};
+  final Set<int> _rendering = {};
+  bool _pdfError = false;
+
+  late final PageController _pageCtrl;
+  final ScrollController _scrollCtrl = ScrollController();
+  int _page = 1; // 1-based
+  double _scrollFrac = 0;
+  bool _chromeVisible = true;
+  String? _flashBookmarkId;
+  int? _resumedPage;
+  bool _brightnessOverlay = false; // true = نستخدم طبقة تعتيم بدل API النظام
+
+  Timer? _sessionTimer;
+  int _sessionSeconds = 0;
+  int _pagesTurned = 0;
+  bool _disposed = false;
+  // آخر تحديد نصي (من SelectableText) — يُستخدم في بار «علّم / ملاحظة / نسخ»
+  String _pendingSelection = '';
+  int _pendingSelectionPage = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _book = store.bookById(widget.bookId);
+    _page = _book?.currentPage ?? 1;
+    _scrollFrac = _book?.scrollFraction ?? 0;
+    _resumedPage = _page;
+    _chromeVisible = !store.focusMode;
+    _pageCtrl = PageController(initialPage: _page - 1);
+    _lastFontScale = store.fontScale;
+    _initDoc();
+    _sessionTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _sessionSeconds += 30;
+      _flushSession();
+    });
+    if (store.wakeLock) {
+      WakelockPlus.enable().catchError((_) {});
+    }
+    _applyBrightness();
+    // قفز لعلامة من شاشة العلامات
+    final jump = widget.jumpToBookmark;
+    if (jump != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_disposed) return;
+        _jumpToBookmark(jump);
+      });
+    }
+  }
+
+  Future<void> _initDoc() async {
+    final book = _book;
+    if (book == null) return;
+    if (book.kind == 'pdf') {
+      final bytes = store.pdfBytesOf(book.id);
+      if (bytes == null) {
+        setState(() => _pdfError = true);
+        return;
+      }
+      try {
+        final doc = await PdfDocument.openData(bytes);
+        if (_disposed) return;
+        setState(() => _pdfDoc = doc);
+        if (doc.pagesCount != book.totalPages) {
+          await store.updateTotalPages(book.id, doc.pagesCount, book.chapters);
+          _book = store.bookById(book.id);
+        }
+        // مصغّرة الغلاف (أول صفحة) إن لم تكن محفوظة
+        if (store.thumbOf(book.id) == null) {
+          _renderThumb(doc);
+        }
+      } catch (_) {
+        if (!_disposed) setState(() => _pdfError = true);
+      }
+    } else {
+      _text = store.textOf(book.id) ?? '';
+    }
+  }
+
+  Future<void> _renderThumb(PdfDocument doc) async {
+    try {
+      final page = await doc.getPage(1);
+      final img = await page.render(
+        width: 220,
+        height: 220 * page.height / page.width,
+        format: PdfPageImageFormat.jpeg,
+        quality: 70,
+      );
+      await page.close();
+      if (img != null && !_disposed) {
+        store.saveThumb(_book!.id, img.bytes);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _applyBrightness() async {
+    final v = store.effectiveBrightness();
+    if (kIsWeb) {
+      setState(() => _brightnessOverlay = true);
+      return;
+    }
+    try {
+      await ScreenBrightness().setApplicationScreenBrightness(v);
+      if (!_disposed) setState(() => _brightnessOverlay = false);
+    } catch (_) {
+      if (!_disposed) setState(() => _brightnessOverlay = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _sessionTimer?.cancel();
+    _flushSession();
+    _saveProgressNow();
+    _pageCtrl.dispose();
+    _scrollCtrl.dispose();
+    _pdfDoc?.close();
+    WakelockPlus.disable().catchError((_) {});
+    if (!kIsWeb) {
+      ScreenBrightness()
+          .resetApplicationScreenBrightness()
+          .catchError((_) {});
+    }
+    super.dispose();
+  }
+
+  void _flushSession() {
+    if (_sessionSeconds > 0 || _pagesTurned > 0) {
+      store.recordReading(
+          seconds: _sessionSeconds, pagesTurned: _pagesTurned);
+      _sessionSeconds = 0;
+      _pagesTurned = 0;
+    }
+  }
+
+  void _saveProgressNow() {
+    final book = _book;
+    if (book == null) return;
+    final charOffset = _pagination != null && _page - 1 < _pagination!.pageStartOffsets.length
+        ? _pagination!.pageStartOffsets[_page - 1]
+        : book.charOffset;
+    store.saveProgress(
+      book.id,
+      page: _page,
+      scrollFraction: _scrollFrac,
+      charOffset: charOffset,
+      totalPages: _book!.totalPages,
+    );
+  }
+
+  void _onPageChanged(int index) {
+    final newPage = index + 1;
+    if (newPage != _page) _pagesTurned++;
+    _page = newPage;
+    _scrollFrac = 0;
+    _resumedPage = null;
+    _saveProgressNow();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _goToPage(int page) async {
+    final total = _book?.totalPages ?? 1;
+    final target = page.clamp(1, total);
+    if (store.flipAnimationOff) {
+      _pageCtrl.jumpToPage(target - 1);
+    } else {
+      await _pageCtrl.animateToPage(
+        target - 1,
+        duration: Duration(milliseconds: store.flipSpeedMs),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  void _nextPage() => _goToPage(_page + 1);
+  void _prevPage() => _goToPage(_page - 1);
+
+  /// القفز لعلامة: انتقال سلس + وميض مؤقت على الجملة.
+  Future<void> _jumpToBookmark(BookmarkItem mark) async {
+    await _goToPage(mark.page);
+    if (_disposed) return;
+    setState(() {
+      _flashBookmarkId = mark.id;
+      _scrollFrac = mark.yFraction;
+    });
+    await Future.delayed(const Duration(seconds: 2));
+    if (!_disposed && mounted) setState(() => _flashBookmarkId = null);
+  }
+
+  Future<void> _addBookmarkHere({
+    String quote = '',
+    String note = '',
+    int? charOffset,
+  }) async {
+    final book = _book;
+    if (book == null) return;
+    final chapter = book.chapterOfPage ?? '';
+    await store.addBookmark(
+      bookId: book.id,
+      page: _page,
+      yFraction: _scrollFrac,
+      charOffset: charOffset ??
+          (_pagination != null &&
+                  _page - 1 < _pagination!.pageStartOffsets.length
+              ? _pagination!.pageStartOffsets[_page - 1]
+              : 0),
+      quote: quote,
+      note: note,
+      chapter: chapter,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('تمت إضافة العلامة',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+        duration: Duration(seconds: 1),
+      ),
+    );
+  }
+
+  /// كارت الملاحظة: الجملة المقتبسة + مربع كتابة + «علّم بس» / «احفظ العلامة والملاحظة».
+  Future<void> _openNoteCard({
+    required String quote,
+    required int page,
+    double yFraction = 0,
+    int charOffset = 0,
+  }) async {
+    final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
+    final ctrl = TextEditingController();
+    final result = await showModalBottomSheet<String?>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: colors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'علامة على الجملة',
+              style: TextStyle(
+                fontFamily: 'NotoKufiArabic',
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: colors.text,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.highlightGold,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                quote.isEmpty ? 'صفحة ${arDigits(page)}' : quote,
+                style: TextStyle(
+                  fontFamily: 'NotoNaskhArabic',
+                  fontSize: 16,
+                  height: 1.8,
+                  color: colors.paperText,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: 'اكتب ملاحظتك (اختياري)…',
+                hintStyle: const TextStyle(fontFamily: 'NotoKufiArabic'),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                filled: true,
+                fillColor: colors.paper,
+              ),
+              style: TextStyle(
+                  fontFamily: 'NotoKufiArabic', color: colors.text),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(ctx).pop(''),
+                    child: const Text('علّم بس'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () =>
+                        Navigator.of(ctx).pop(ctrl.text.trim()),
+                    child: const Text('احفظ العلامة والملاحظة'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null) {
+      final book = _book;
+      if (book == null) return;
+      await store.addBookmark(
+        bookId: book.id,
+        page: page,
+        yFraction: yFraction,
+        charOffset: charOffset,
+        quote: quote,
+        note: result,
+        chapter: book.chapterOfPage ?? '',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم حفظ العلامة',
+              style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          duration: Duration(seconds: 1),
+        ),
+      );
+    }
+  }
+
+  void _openShapeSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor:
+          QareeColors.of(AppThemeLabel.fromKey(store.themeKey)).card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.85,
+        maxChildSize: 0.95,
+        minChildSize: 0.5,
+        expand: false,
+        builder: (_, ctrl) => SingleChildScrollView(
+          controller: ctrl,
+          child: PageShapeSheet(
+            store: store,
+            onFontChanged: () {
+              _applyBrightness();
+              setState(() {});
+            },
+          ),
+        ),
+      ),
+    ).then((_) => _applyBrightness());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
+    final book = _book;
+    if (book == null) {
+      return Scaffold(
+        backgroundColor: colors.background,
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    final total = book.totalPages;
+    final progress =
+        total <= 1 ? 0.0 : (_page - 1 + _scrollFrac) / total;
+    final isScrollMode = store.fitMode == 'scroll';
+    final brightness = store.effectiveBrightness();
+
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: colors.background,
+          body: Stack(
+            children: [
+              Column(
+                children: [
+                  if (_chromeVisible) _topBar(colors, book),
+                  Expanded(
+                    child: isScrollMode
+                        ? _buildContinuous(colors, book)
+                        : _buildPaged(colors, book),
+                  ),
+                  if (_chromeVisible) _bottomBar(colors, book, progress),
+                ],
+              ),
+              // طبقة تعتيم للسطوع (ويب أو عند فشل API النظام)
+              if (_brightnessOverlay && brightness < 1)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Container(
+                      color: Colors.black
+                          .withOpacity((1 - brightness) * 0.45),
+                    ),
+                  ),
+                ),
+              // مناطق الضغط على طرفي الشاشة للتقليب (في وضع الصفحات)
+              if (_chromeVisible && !isScrollMode)
+                ..._edgeTapZones(),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  List<Widget> _edgeTapZones() {
+    final nextOnLeft = store.isRtl;
+    return [
+      Positioned(
+        top: 120,
+        bottom: 120,
+        left: 0,
+        width: 44,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: nextOnLeft ? _nextPage : _prevPage,
+        ),
+      ),
+      Positioned(
+        top: 120,
+        bottom: 120,
+        right: 0,
+        width: 44,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: nextOnLeft ? _prevPage : _nextPage,
+        ),
+      ),
+    ];
+  }
+
+  Widget _topBar(QareeColors colors, Book book) {
+    return SafeArea(
+      bottom: false,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: colors.background,
+          border: Border(bottom: BorderSide(color: colors.line)),
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_forward),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    book.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: colors.text,
+                    ),
+                  ),
+                  Text(
+                    'صفحة ${arDigits(_page)} من ${arDigits(book.totalPages)}',
+                    style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontSize: 12,
+                      color: colors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Text('Aa',
+                  style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18)),
+              tooltip: 'شكل الصفحة',
+              onPressed: _openShapeSheet,
+            ),
+            IconButton(
+              icon: const Icon(Icons.bookmark_add_outlined),
+              tooltip: 'علّم هنا',
+              onPressed: () => _addBookmarkHere(),
+            ),
+            IconButton(
+              icon: const Icon(Icons.bookmarks_outlined),
+              tooltip: 'العلامات والملاحظات',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      BookmarksScreen(store: store, book: book),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomBar(QareeColors colors, Book book, double progress) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border(top: BorderSide(color: colors.line)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${arPercent(progress)} · فاضل ${arDigits(book.remainingPages)} صفحة',
+                  style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    fontWeight: FontWeight.bold,
+                    color: colors.primary,
+                    fontSize: 13,
+                  ),
+                ),
+                Text(
+                  'اسحب لتقلب الصفحة',
+                  style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    color: colors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Text(arDigits(1),
+                    style: TextStyle(
+                        fontFamily: 'NotoKufiArabic', color: colors.muted)),
+                Expanded(
+                  child: Slider(
+                    // القيمة مقيّدة بعدد الصفحات المعروف حالياً — قبل اكتمال
+                    // التقسيم قد يكون totalPages=1 بينما _page أكبر
+                    value: _page
+                        .toDouble()
+                        .clamp(1.0, book.totalPages.toDouble()),
+                    min: 1,
+                    max: book.totalPages.toDouble(),
+                    divisions:
+                        book.totalPages > 1 ? book.totalPages - 1 : null,
+                    activeColor: colors.primary,
+                    onChanged: (v) =>
+                        setState(() => _page = v.round()),
+                    onChangeEnd: (v) => _goToPage(v.round()),
+                  ),
+                ),
+                Text(arDigits(book.totalPages),
+                    style: TextStyle(
+                        fontFamily: 'NotoKufiArabic', color: colors.muted)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ================= صفحات النص =================
+
+  Widget _buildPaged(QareeColors colors, Book book) {
+    if (book.kind == 'pdf') return _buildPdfPaged(colors, book);
+    return _buildTextPaged(colors, book);
+  }
+
+  Widget _buildContinuous(QareeColors colors, Book book) {
+    if (book.kind == 'pdf') return _buildPdfContinuous(colors, book);
+    return _buildTextContinuous(colors, book);
+  }
+
+  void _ensurePagination(Size size) {
+    final w = size.width - 48; // هوامش الورقة
+    final h = size.height - 96; // رقم الصفحة + شارة «وقفت هنا»
+    if (_pagination != null &&
+        _pageSize == size &&
+        _lastFontScale == store.fontScale) {
+      return;
+    }
+    final isRtl = directionOf(_text) == TextDirection.rtl;
+    final pag = paginateText(
+      _text,
+      width: w,
+      height: h,
+      fontSize: store.baseFontSize,
+      textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+    );
+    final oldChar = _book?.charOffset ?? 0;
+    _pagination = pag;
+    _pageSize = size;
+    _lastFontScale = store.fontScale;
+    // تحديث عدد الصفحات والفصول (عناوين «الفصل ...» في بداية سطور)
+    final chapters = <Chapter>[];
+    final lines = _text.split('\n');
+    var offset = 0;
+    for (final line in lines) {
+      final t = line.trim();
+      if (t.startsWith('الفصل') || t.startsWith('الفصل ')) {
+        chapters.add(Chapter(
+          title: t,
+          startPage: pag.pageOfOffset(offset) + 1,
+          charOffset: offset,
+        ));
+      }
+      offset += line.length + 1;
+    }
+    if (pag.count != _book?.totalPages) {
+      // خارج الـ build — وإلا يرمي «setState during build»
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_disposed) return;
+        store.updateTotalPages(_book!.id, pag.count, chapters);
+        _book = store.bookById(_book!.id);
+      });
+    }
+    // بعد إعادة التقسيم (تغيّر حجم الخط) نرجع لنفس موضع الحرف
+    if (oldChar > 0) {
+      final newPage = pag.pageOfOffset(oldChar) + 1;
+      if (newPage != _page) {
+        _page = newPage;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_disposed && _pageCtrl.hasClients) {
+            _pageCtrl.jumpToPage(_page - 1);
+          }
+        });
+      }
+    }
+  }
+
+  Widget _flipWrapper({
+    required int index,
+    required Widget child,
+  }) {
+    if (store.flipAnimationOff) return child;
+    return AnimatedBuilder(
+      animation: _pageCtrl,
+      builder: (context, _) {
+        double delta = 0;
+        if (_pageCtrl.hasClients &&
+            _pageCtrl.position.hasContentDimensions) {
+          delta = _pageCtrl.page! - index;
+        } else {
+          delta = (_page - 1) - index.toDouble();
+        }
+        final d = delta.clamp(-1.0, 1.0);
+        final angle = d * (store.isRtl ? -0.55 : 0.55);
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.001)
+            ..rotateY(angle)
+            ..scale(1 - d.abs() * 0.04),
+          child: child,
+        );
+      },
+    );
+  }
+
+  Widget _buildTextPaged(QareeColors colors, Book book) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, constraints.maxHeight);
+        _ensurePagination(size);
+        final pag = _pagination!;
+        return Stack(
+          children: [
+            PageView.builder(
+              controller: _pageCtrl,
+              reverse: store.isRtl,
+              onPageChanged: _onPageChanged,
+              itemCount: pag.count,
+              itemBuilder: (context, index) => _flipWrapper(
+                index: index,
+                child: _textPage(colors, book, pag, index),
+              ),
+            ),
+            // طرف الصفحة بيتقلب تحت — تلميح بصري أسفل الورقة
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 6,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    width: 120,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          colors.gold.withOpacity(0.0),
+                          colors.gold.withOpacity(0.6),
+                          colors.gold.withOpacity(0.0),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _textPage(
+      QareeColors colors, Book book, Pagination pag, int index) {
+    final pageText = pag.pages[index];
+    final pageNo = index + 1;
+    final isResumePage = _resumedPage == pageNo;
+    final marks = store.bookmarksOnPage(book.id, pageNo);
+    return GestureDetector(
+      onTap: () {
+        if (store.focusMode) {
+          setState(() => _chromeVisible = !_chromeVisible);
+        }
+      },
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        decoration: BoxDecoration(
+          color: colors.paper,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.12),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            // شريط ذهبي (ribbon) على جنب الصفحة كعلامة مكان
+            Positioned(
+              top: 0,
+              right: store.isRtl ? 14 : null,
+              left: store.isRtl ? null : 14,
+              child: Icon(Icons.bookmark,
+                  size: 44, color: colors.gold),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+              child: Column(
+                children: [
+                  Expanded(
+                    // تحديد الجمل بضغط مطوّل (مقبضان + بار «علّم / ملاحظة / نسخ»)
+                    child: SelectableText.rich(
+                      TextSpan(
+                        children: _spansForPage(
+                          pageText,
+                          index,
+                          marks,
+                          colors,
+                          isResumePage: isResumePage,
+                        ),
+                      ),
+                      textDirection: directionOf(_text),
+                      textAlign: TextAlign.start,
+                      onSelectionChanged: (selection, cause) {
+                        if (!selection.isCollapsed &&
+                            selection.start >= 0 &&
+                            selection.end <= pageText.length) {
+                          _pendingSelection = pageText.substring(
+                              selection.start, selection.end);
+                          _pendingSelectionPage = index;
+                        }
+                      },
+                      contextMenuBuilder: (context, editableTextState) {
+                        return AdaptiveTextSelectionToolbar.buttonItems(
+                          anchors: editableTextState.contextMenuAnchors,
+                          buttonItems: [
+                            ContextMenuButtonItem(
+                              label: 'علّم',
+                              onPressed: () {
+                                editableTextState.hideToolbar();
+                                final selPageText = _pagination!
+                                    .pages[_pendingSelectionPage];
+                                _handleTextSelection(
+                                  selPageText,
+                                  _pendingSelectionPage,
+                                  _pendingSelection,
+                                  action: 'mark',
+                                );
+                              },
+                            ),
+                            ContextMenuButtonItem(
+                              label: 'ملاحظة',
+                              onPressed: () {
+                                editableTextState.hideToolbar();
+                                final selPageText = _pagination!
+                                    .pages[_pendingSelectionPage];
+                                _handleTextSelection(
+                                  selPageText,
+                                  _pendingSelectionPage,
+                                  _pendingSelection,
+                                  action: 'note',
+                                );
+                              },
+                            ),
+                            ContextMenuButtonItem(
+                              label: 'نسخ',
+                              onPressed: () {
+                                editableTextState.copySelection(
+                                    SelectionChangedCause.toolbar);
+                              },
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  if (isResumePage)
+                    Container(
+                      margin: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: colors.highlightGold,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.bookmark,
+                              size: 14, color: colors.gold),
+                          const SizedBox(width: 4),
+                          const Text(
+                            'وقفت هنا',
+                            style: TextStyle(
+                              fontFamily: 'NotoKufiArabic',
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  Text(
+                    arDigits(pageNo),
+                    style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      color: colors.muted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// يبني مقاطع النص مع تظليل العلامات (ذهبي عادي / أخضر بملاحظة / وميض القفز).
+  List<InlineSpan> _spansForPage(
+    String pageText,
+    int pageIndex,
+    List<BookmarkItem> marks,
+    QareeColors colors, {
+    bool isResumePage = false,
+  }) {
+    final baseStyle = TextStyle(
+      fontFamily: 'NotoNaskhArabic',
+      fontSize: store.baseFontSize,
+      height: 1.9,
+      color: colors.paperText,
+    );
+    final ranges = <({int start, int end, Color color})>[];
+    for (final m in marks) {
+      if (m.quote.isEmpty) continue;
+      final idx = pageText.indexOf(m.quote);
+      if (idx < 0) continue;
+      final flash = _flashBookmarkId == m.id;
+      ranges.add((
+        start: idx,
+        end: idx + m.quote.length,
+        color: flash
+            ? const Color(0xCCFFD54F)
+            : (m.hasNote ? colors.highlightGreen : colors.highlightGold),
+      ));
+    }
+    if (isResumePage && ranges.isEmpty) {
+      // تظليل ذهبي خفيف على أول سطر في صفحة الاستئناف
+      final firstLineEnd =
+          pageText.indexOf('\n').clamp(0, pageText.length);
+      final end = firstLineEnd > 0 ? firstLineEnd : pageText.length.clamp(0, 60);
+      ranges.add((start: 0, end: end, color: colors.highlightGold));
+    }
+    ranges.sort((a, b) => a.start.compareTo(b.start));
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final r in ranges) {
+      if (r.start < cursor) continue;
+      if (r.start > cursor) {
+        spans.add(TextSpan(
+            text: pageText.substring(cursor, r.start), style: baseStyle));
+      }
+      spans.add(TextSpan(
+        text: pageText.substring(r.start, r.end),
+        style: baseStyle.copyWith(backgroundColor: r.color),
+      ));
+      cursor = r.end;
+    }
+    if (cursor < pageText.length) {
+      spans.add(TextSpan(
+          text: pageText.substring(cursor), style: baseStyle));
+    }
+    if (spans.isEmpty) spans.add(TextSpan(text: pageText, style: baseStyle));
+    return spans;
+  }
+
+  void _handleTextSelection(
+    String pageText,
+    int pageIndex,
+    String selected, {
+    required String action,
+  }) {
+    if (selected.trim().isEmpty) return;
+    final idx = pageText.indexOf(selected);
+    final anchor = idx >= 0 ? idx : 0;
+    final b = sentenceBounds(pageText, anchor);
+    final sentence = pageText.substring(b.start, b.end).trim();
+    if (sentence.isEmpty) return;
+    final pageStart = _pagination!.pageStartOffsets[pageIndex];
+    final charOffset = pageStart + b.start;
+    if (action == 'mark') {
+      _addBookmarkHere(quote: sentence, charOffset: charOffset);
+    } else {
+      _openNoteCard(
+        quote: sentence,
+        page: pageIndex + 1,
+        charOffset: charOffset,
+      );
+    }
+  }
+
+  Widget _buildTextContinuous(QareeColors colors, Book book) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, constraints.maxHeight);
+        _ensurePagination(size);
+        final pag = _pagination!;
+        return NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n is ScrollEndNotification && _scrollCtrl.hasClients) {
+              final max = _scrollCtrl.position.maxScrollExtent;
+              _scrollFrac = max > 0
+                  ? (_scrollCtrl.offset / max).clamp(0.0, 1.0)
+                  : 0;
+              _saveProgressNow();
+            }
+            return false;
+          },
+          child: ListView.builder(
+            controller: _scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            itemCount: pag.count,
+            itemBuilder: (context, index) {
+              final marks = store.bookmarksOnPage(book.id, index + 1);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                decoration: BoxDecoration(
+                  color: colors.paper,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.1),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    RichText(
+                      textDirection: directionOf(_text),
+                      text: TextSpan(
+                        children: _spansForPage(
+                          pag.pages[index],
+                          index,
+                          marks,
+                          colors,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Text(
+                        arDigits(index + 1),
+                        style: TextStyle(
+                          fontFamily: 'NotoKufiArabic',
+                          color: colors.muted,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  // ================= صفحات PDF =================
+
+  Future<Uint8List?> _pageImage(int page) async {
+    if (_imgCache.containsKey(page)) return _imgCache[page];
+    if (_rendering.contains(page) || _pdfDoc == null) return null;
+    _rendering.add(page);
+    try {
+      final p = await _pdfDoc!.getPage(page);
+      final w = 1080.0;
+      final img = await p.render(
+        width: w,
+        height: w * p.height / p.width,
+        format: PdfPageImageFormat.jpeg,
+        quality: 85,
+        backgroundColor: '#FFFFFF',
+      );
+      await p.close();
+      if (img != null) {
+        // احتفظ بصفحتين حول الحالية فقط
+        _imgCache.removeWhere(
+            (k, _) => (k - _page).abs() > 2);
+        _imgCache[page] = img.bytes;
+        if (!_disposed && mounted) setState(() {});
+        return img.bytes;
+      }
+    } catch (_) {
+      // يظهر مؤشر تحميل ثم يعيد المحاولة عند إعادة البناء
+    } finally {
+      _rendering.remove(page);
+    }
+    return null;
+  }
+
+  Widget _buildPdfPaged(QareeColors colors, Book book) {
+    if (_pdfError) {
+      return Center(
+        child: Text(
+          'تعذّر فتح ملف PDF',
+          style: TextStyle(
+              fontFamily: 'NotoKufiArabic', color: colors.text),
+        ),
+      );
+    }
+    if (_pdfDoc == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final zoom = store.fontScale; // حجم الخط = تكبير للـ PDF
+    return PageView.builder(
+      controller: _pageCtrl,
+      reverse: store.isRtl,
+      onPageChanged: _onPageChanged,
+      itemCount: book.totalPages,
+      itemBuilder: (context, index) => _flipWrapper(
+        index: index,
+        child: _pdfPageView(colors, book, index + 1, zoom),
+      ),
+    );
+  }
+
+  Widget _pdfPageView(
+      QareeColors colors, Book book, int pageNo, double zoom) {
+    final cached = _imgCache[pageNo];
+    if (cached == null) {
+      _pageImage(pageNo);
+    }
+    final marks = store.bookmarksOnPage(book.id, pageNo);
+    final isResumePage = _resumedPage == pageNo;
+    // التكبير الابتدائي للـ PDF من سلايدر حجم الخط
+    final zoomCtrl = TransformationController(
+        Matrix4.diagonal3Values(zoom, zoom, 1));
+    return Builder(
+      builder: (pageCtx) => GestureDetector(
+      onTap: () {
+        if (store.focusMode) {
+          setState(() => _chromeVisible = !_chromeVisible);
+        }
+      },
+      onLongPressStart: (d) {
+        final box = pageCtx.findRenderObject() as RenderBox?;
+        final h = box?.size.height ?? 600;
+        final yFrac =
+            h > 0 ? (d.localPosition.dy / h).clamp(0.0, 1.0) : 0.5;
+        _showPdfLongPressBar(pageNo, yFrac);
+      },
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        decoration: BoxDecoration(
+          color: colors.paper,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.12),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: cached == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : InteractiveViewer(
+                      transformationController: zoomCtrl,
+                      minScale: 0.5,
+                      maxScale: 4,
+                      child: Image.memory(
+                        cached,
+                        fit: store.fitMode == 'page'
+                            ? BoxFit.contain
+                            : BoxFit.fitWidth,
+                        width: double.infinity,
+                      ),
+                    ),
+            ),
+            // تظليل العلامات على نفس مواضعها (يُعاد رسمه بعد كل رندر)
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (context, c) => Stack(
+                  children: marks.map((m) {
+                    final flash = _flashBookmarkId == m.id;
+                    return Positioned(
+                      left: 8,
+                      right: 8,
+                      top: (m.yFraction * c.maxHeight)
+                          .clamp(0.0, c.maxHeight - 26),
+                      height: 26,
+                      child: IgnorePointer(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: flash
+                                ? const Color(0xCCFFD54F)
+                                : (m.hasNote
+                                    ? colors.highlightGreen
+                                    : colors.highlightGold),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+            // شريط ذهبي على جنب الصفحة
+            Positioned(
+              top: 0,
+              right: store.isRtl ? 14 : null,
+              left: store.isRtl ? null : 14,
+              child: Icon(Icons.bookmark, size: 44, color: colors.gold),
+            ),
+            if (isResumePage)
+              Positioned(
+                bottom: 40,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: colors.highlightGold,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'وقفت هنا',
+                      style: TextStyle(
+                        fontFamily: 'NotoKufiArabic',
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              bottom: 8,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Text(
+                  arDigits(pageNo),
+                  style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    color: colors.muted,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      ),
+    );
+  }
+
+  /// بار الضغط المطوّل على PDF: «علّم / ملاحظة / نسخ».
+  void _showPdfLongPressBar(int pageNo, double yFrac) {
+    final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: colors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'صفحة ${arDigits(pageNo)}',
+              style: TextStyle(
+                fontFamily: 'NotoKufiArabic',
+                fontWeight: FontWeight.bold,
+                fontSize: 17,
+                color: colors.text,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _addBookmarkHere();
+                    },
+                    child: const Text('علّم'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _openNoteCard(
+                        quote: '',
+                        page: pageNo,
+                        yFraction: yFrac,
+                      );
+                    },
+                    child: const Text('ملاحظة'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      Clipboard.setData(ClipboardData(
+                          text: 'صفحة ${arDigits(pageNo)}'));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('تم النسخ',
+                              style: TextStyle(
+                                  fontFamily: 'NotoKufiArabic')),
+                          duration: Duration(seconds: 1),
+                        ),
+                      );
+                    },
+                    child: const Text('نسخ'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPdfContinuous(QareeColors colors, Book book) {
+    if (_pdfDoc == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is ScrollEndNotification && _scrollCtrl.hasClients) {
+          final max = _scrollCtrl.position.maxScrollExtent;
+          _scrollFrac =
+              max > 0 ? (_scrollCtrl.offset / max).clamp(0.0, 1.0) : 0;
+          // الصفحة الحالية من موضع التمرير
+          final approx =
+              ((_scrollFrac * book.totalPages).floor() + 1)
+                  .clamp(1, book.totalPages);
+          if (approx != _page) {
+            _page = approx;
+            _pagesTurned++;
+          }
+          _saveProgressNow();
+        }
+        return false;
+      },
+      child: ListView.builder(
+        controller: _scrollCtrl,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        itemCount: book.totalPages,
+        itemBuilder: (context, index) =>
+            _pdfPageView(colors, book, index + 1, store.fontScale),
+      ),
+    );
+  }
+}
+
