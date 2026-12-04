@@ -31,6 +31,42 @@
 
   <title>قارئ كتب</title>
   <link rel="manifest" href="manifest.json">
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <style>
+    /*
+      قارئ، مش صفحة ويب: تحديد النص وقائمة المتصفح (نسخ/تحديد الكل/بحث الويب)
+      والعدسة بتاعت أندرويد مالهمش لازمة هنا. التطبيق عنده تحديده وباره.
+      مربعات الكتابة الحقيقية (حقول الإدخال) مسموح لها بالتحديد عشان الكتابة.
+    */
+    html, body {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input, textarea {
+      -webkit-user-select: text;
+      user-select: text;
+    }
+  </style>
+  <script>
+    // قائمة سياق المتصفح على النص: تتقفل بره حقول الكتابة.
+    document.addEventListener('contextmenu', function (e) {
+      var t = e.target;
+      var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+    }, { passive: false });
+    // تحديد المتصفح نفسه: نلغيه بره حقول الكتابة كذلك.
+    document.addEventListener('selectstart', function (e) {
+      var t = e.target;
+      var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+    }, { passive: false });
+  </script>
 </head>
 <body>
   <!-- pdf.js 3.11.174 محلي (web/pdfjs) — بدون CDN، يعمل أوفلاين -->
