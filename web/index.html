@@ -77,6 +77,36 @@
       cMapUrl: 'pdfjs/cmaps/',
       cMapPacked: true,
     };
+
+    // ---- طبقة نص PDF (تحديد النص فوق صورة الصفحة) ----
+    // pdf.js المحلي هو نفسه المستخدم في الرندر، بدون أي شبكة.
+    window.__pdfDocs = {};
+    window.__pdfSeq = 0;
+    window.__pdfOpen = async function (bytes) {
+      try {
+        var key = 'd' + (++window.__pdfSeq);
+        var opts = Object.assign({data: bytes}, pdfRenderOptions);
+        var doc = await pdfjsLib.getDocument(opts).promise;
+        window.__pdfDocs[key] = doc;
+        return key;
+      } catch (e) { return ''; }
+    };
+    window.__pdfTextPage = async function (key, n) {
+      try {
+        var doc = window.__pdfDocs[key];
+        if (!doc) return '';
+        var page = await doc.getPage(n);
+        var vp = page.getViewport({scale: 1});
+        var tc = await page.getTextContent();
+        var items = [];
+        for (var i = 0; i < tc.items.length; i++) {
+          var it = tc.items[i];
+          if (!it || typeof it.str !== 'string' || it.str.trim() === '') continue;
+          items.push({s: it.str, t: it.transform, w: it.width, h: it.height, d: it.dir || ''});
+        }
+        return JSON.stringify({w: vp.width, h: vp.height, items: items});
+      } catch (e) { return ''; }
+    };
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

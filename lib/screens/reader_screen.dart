@@ -20,6 +20,7 @@ import '../store.dart';
 import '../theme.dart';
 import 'bookmarks_screen.dart';
 import 'page_sheet.dart';
+import '../pdf_text.dart';
 
 class ReaderScreen extends StatefulWidget {
   final AppStore store;
@@ -47,6 +48,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   double _lastFontScale = 1;
 
   PdfDocument? _pdfDoc;
+  // طبقة نص PDF (ويب): مفتاح مستند pdf.js + نص كل صفحة عند الطلب.
+  String? _pdfTextKey;
+  final Map<int, PdfTextPage?> _pdfTextPages = {};
+  // نص التحديد في PDF عبر ValueNotifier حتى لا نعيد بناء شجرة النص
+  // (إعادة البناء كانت تلغي التحديد فور بدايته).
+  final ValueNotifier<String> _pdfSel = ValueNotifier<String>('');
+  int _pdfSelPage = 0;
   final Map<int, Uint8List> _imgCache = {};
   final Set<int> _rendering = {};
   bool _pdfError = false;
@@ -124,6 +132,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final doc = await PdfDocument.openData(bytes);
         if (_disposed) return;
         setState(() => _pdfDoc = doc);
+        // نفس الملف يُفتح في pdf.js مرة واحدة لاستخراج نص الصفحات.
+        openPdfText(bytes).then((k) {
+          if (!_disposed && k != null) setState(() => _pdfTextKey = k);
+        });
         if (doc.pagesCount != book.totalPages) {
           await store.updateTotalPages(book.id, doc.pagesCount, book.chapters);
           _book = store.bookById(book.id);
@@ -1346,6 +1358,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
     final marks = store.bookmarksOnPage(book.id, pageNo);
     final isResumePage = _resumedPage == pageNo;
+    // لو الصفحة عندها نص مستخرَج، الضغطة الطويلة تروح للتحديد مش لشيت الصفحة.
+    final hasTextLayer = _pdfTextPages[pageNo]?.items.isNotEmpty ?? false;
     // التكبير الابتدائي للـ PDF من سلايدر حجم الخط
     final zoomCtrl = TransformationController(
         Matrix4.diagonal3Values(zoom, zoom, 1));
@@ -1356,7 +1370,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
           setState(() => _chromeVisible = !_chromeVisible);
         }
       },
-      onLongPressStart: (d) {
+      onLongPressStart: hasTextLayer
+          ? null
+          : (d) {
         final box = pageCtx.findRenderObject() as RenderBox?;
         final h = box?.size.height ?? 600;
         final yFrac =
@@ -1386,12 +1402,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       transformationController: zoomCtrl,
                       minScale: 0.5,
                       maxScale: 4,
-                      child: Image.memory(
-                        cached,
-                        fit: store.fitMode == 'page'
-                            ? BoxFit.contain
-                            : BoxFit.fitWidth,
-                        width: double.infinity,
+                      // على صفحة فيها نص: السحب بإصبع واحد للتحديد،
+                      // والتكبير/التحريك بإصبعين (بلا هذا التحديد لا يبدأ).
+                      panEnabled: !hasTextLayer,
+                      child: Stack(
+                        children: [
+                          Image.memory(
+                            cached,
+                            fit: store.fitMode == 'page'
+                                ? BoxFit.contain
+                                : BoxFit.fitWidth,
+                            width: double.infinity,
+                          ),
+                          // النص الشفاف في نفس مواضع الحروف = تحديد حقيقي
+                          // للجملة فوق صورة الصفحة، ويكبر مع التكبير.
+                          Positioned.fill(child: _pdfTextLayer(pageNo)),
+                        ],
                       ),
                     ),
             ),
@@ -1448,6 +1474,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ),
                 ),
               ),
+            Positioned(
+              bottom: 34,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: _pdfSel,
+                  builder: (_, v, __) => (v.isEmpty || _pdfSelPage != pageNo)
+                      ? const SizedBox.shrink()
+                      : _pdfSelBar(colors, pageNo),
+                ),
+              ),
+            ),
             Positioned(
               bottom: 8,
               left: 0,
@@ -1592,6 +1631,89 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   /// بار الضغط المطوّل على PDF: «علّم / ملاحظة / نسخ».
+  /// نص الصفحة الشفاف فوق صورتها، جوه الـ InteractiveViewer نفسه.
+  Widget _pdfTextLayer(int pageNo) {
+    final key = _pdfTextKey;
+    if (key == null) return const SizedBox.shrink();
+    if (!_pdfTextPages.containsKey(pageNo)) {
+      _pdfTextPages[pageNo] = null;
+      pdfTextPage(key, pageNo).then((p) {
+        if (!_disposed) setState(() => _pdfTextPages[pageNo] = p);
+      });
+      return const SizedBox.shrink();
+    }
+    final info = _pdfTextPages[pageNo];
+    if (info == null || info.items.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (ctx, c) {
+        final scale = c.maxWidth / info.width;
+        return SelectionArea(
+          onSelectionChanged: (sel) {
+            final t = (sel?.plainText ?? '').trim();
+            if (t.isNotEmpty) {
+              _pdfSelPage = pageNo;
+              _pdfSel.value = t;
+            }
+          },
+          child: Stack(
+            children: info.items.map((it) {
+              return Positioned(
+                left: it.x * scale,
+                top: (info.height - it.y - it.h) * scale,
+                width: it.w * scale,
+                height: it.h * scale * 1.4,
+                child: Text(
+                  it.text,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.clip,
+                  textDirection:
+                      it.rtl ? TextDirection.rtl : TextDirection.ltr,
+                  style: TextStyle(
+                    fontSize: it.h * scale,
+                    height: 1.0,
+                    fontFamily: 'NotoNaskhArabic',
+                    color: Colors.transparent,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _pdfSelBar(QareeColors colors, int pageNo) {
+    Widget b(String label, VoidCallback onTap) => TextButton(
+          onPressed: onTap,
+          child: Text(label,
+              style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+        );
+    return Material(
+      elevation: 6,
+      color: colors.card,
+      borderRadius: BorderRadius.circular(24),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        b('حفظ', () {
+          final t = _pdfSel.value;
+          _pdfSel.value = '';
+          _addBookmarkHere(quote: t);
+        }),
+        b('تعليق', () {
+          final t = _pdfSel.value;
+          _pdfSel.value = '';
+          _openNoteCard(quote: t, page: pageNo);
+        }),
+        b('نسخ', () {
+          Clipboard.setData(ClipboardData(text: _pdfSel.value));
+          _pdfSel.value = '';
+        }),
+        b('رجوع', () => _pdfSel.value = ''),
+      ]),
+    );
+  }
+
   void _showPdfLongPressBar(int pageNo, double yFrac) {
     final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
     showModalBottomSheet(
