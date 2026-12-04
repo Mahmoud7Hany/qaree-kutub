@@ -55,6 +55,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final ScrollController _scrollCtrl = ScrollController();
   int _page = 1; // 1-based
   double _scrollFrac = 0;
+  // موضع آخر ضغط على النص بإحداثيات الشاشة — بار التحديد بتاعنا بيتثبت عليه.
+  Offset? _pressGlobal;
+  // بداية التحديد جوه صفحة النص (مش أول تطابق للنص في الصفحة).
+  int _pendingSelectionStart = -1;
+  bool _selMenuVisible = false;
+  final GlobalKey _readerRootKey = GlobalKey();
   bool _chromeVisible = true;
   String? _flashBookmarkId;
   int? _resumedPage;
@@ -73,6 +79,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     super.initState();
     _book = store.bookById(widget.bookId);
     _page = _book?.currentPage ?? 1;
+    if (_page < 1) _page = 1; // مفيش صفحة صفر
     _scrollFrac = _book?.scrollFraction ?? 0;
     _resumedPage = _page;
     _chromeVisible = !store.focusMode;
@@ -191,7 +198,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         : book.charOffset;
     store.saveProgress(
       book.id,
-      page: _page,
+      page: _page < 1 ? 1 : _page,
       scrollFraction: _scrollFrac,
       charOffset: charOffset,
       totalPages: _book!.totalPages,
@@ -204,6 +211,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _page = newPage;
     _scrollFrac = 0;
     _resumedPage = null;
+    _selMenuVisible = false;
     _saveProgressNow();
     if (mounted) setState(() {});
   }
@@ -426,9 +434,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    final total = book.totalPages;
-    final progress =
-        total <= 1 ? 0.0 : (_page - 1 + _scrollFrac) / total;
+    // رقم واحد لكل الشاشة: الهيدر والنسبة والمتبقي كلهم من نفس الصفحة.
+    final total = book.totalPages < 1 ? 1 : book.totalPages;
+    final pageNo = _page.clamp(1, total);
+    final progress = pageNo / total;
     final isScrollMode = store.fitMode == 'scroll';
     final brightness = store.effectiveBrightness();
 
@@ -438,16 +447,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
         return Scaffold(
           backgroundColor: colors.background,
           body: Stack(
+            key: _readerRootKey,
             children: [
               Column(
                 children: [
-                  if (_chromeVisible) _topBar(colors, book),
+                  if (_chromeVisible) _topBar(colors, book, pageNo),
                   Expanded(
                     child: isScrollMode
                         ? _buildContinuous(colors, book)
                         : _buildPaged(colors, book),
                   ),
-                  if (_chromeVisible) _bottomBar(colors, book, progress),
+                  if (_chromeVisible)
+                    _bottomBar(colors, book, pageNo, progress),
                 ],
               ),
               // طبقة تعتيم للسطوع (ويب أو عند فشل API النظام)
@@ -463,6 +474,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
               // مناطق الضغط على طرفي الشاشة للتقليب (في وضع الصفحات)
               if (_chromeVisible && !isScrollMode)
                 ..._edgeTapZones(),
+              // بار التحديد بتاع التطبيق: حفظ / تعليق / نسخ / رجوع
+              if (_selMenuVisible && _pendingSelection.trim().isNotEmpty)
+                _selectionMenu(colors),
             ],
           ),
         );
@@ -496,7 +510,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ];
   }
 
-  Widget _topBar(QareeColors colors, Book book) {
+  Widget _topBar(QareeColors colors, Book book, int pageNo) {
     return SafeArea(
       bottom: false,
       child: Container(
@@ -527,7 +541,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     ),
                   ),
                   Text(
-                    'صفحة ${arDigits(_page)} من ${arDigits(book.totalPages)}',
+                    'صفحة ${arDigits(pageNo)} من ${arDigits(book.totalPages)}',
                     style: TextStyle(
                       fontFamily: 'NotoKufiArabic',
                       fontSize: 12,
@@ -567,7 +581,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  Widget _bottomBar(QareeColors colors, Book book, double progress) {
+  Widget _bottomBar(
+      QareeColors colors, Book book, int pageNo, double progress) {
     return SafeArea(
       top: false,
       child: Container(
@@ -585,7 +600,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 Text(
                   // المتبقي يُحسب لحظياً من الصفحة الحالية (_page) وليس
                   // من book.remainingPages (قيمة الموديل المجمدة وقت الفتح).
-                  '${arPercent(progress)} · فاضل ${arDigits((book.totalPages - _page).clamp(0, book.totalPages))} صفحة',
+                  '${arPercent(progress)} · فاضل ${arDigits((book.totalPages - pageNo).clamp(0, book.totalPages))} صفحة',
                   style: TextStyle(
                     fontFamily: 'NotoKufiArabic',
                     fontWeight: FontWeight.bold,
@@ -721,6 +736,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
           delta = (_page - 1) - index.toDouble();
         }
         final d = delta.clamp(-1.0, 1.0);
+        // الصفحة الساكنة من غير أي Transform خالص: أي مصفوفة في الشجرة
+        // (ولو perspective ثابتة) بتخلي تحديد النص ومقابضه يقعوا في مكان تاني.
+        if (d.abs() < 0.002) return child;
         final angle = d * (store.isRtl ? -0.55 : 0.55);
         return Transform(
           alignment: Alignment.center,
@@ -788,7 +806,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final pageNo = index + 1;
     final isResumePage = _resumedPage == pageNo;
     final marks = store.bookmarksOnPage(book.id, pageNo);
-    return GestureDetector(
+    // Listener مش بيشارك في الـ gesture arena، فمش بياخد الضغط من SelectableText.
+    return Listener(
+      onPointerDown: (e) {
+        _pressGlobal = e.position;
+        if (_selMenuVisible) setState(() => _selMenuVisible = false);
+      },
+      child: GestureDetector(
       onTap: () {
         if (store.focusMode) {
           setState(() => _chromeVisible = !_chromeVisible);
@@ -842,51 +866,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             selection.end <= pageText.length) {
                           _pendingSelection = pageText.substring(
                               selection.start, selection.end);
+                          _pendingSelectionStart = selection.start;
                           _pendingSelectionPage = index;
+                          if (!_selMenuVisible && mounted) {
+                            setState(() => _selMenuVisible = true);
+                          }
+                        } else if (_selMenuVisible && mounted) {
+                          setState(() => _selMenuVisible = false);
                         }
                       },
-                      contextMenuBuilder: (context, editableTextState) {
-                        return AdaptiveTextSelectionToolbar.buttonItems(
-                          anchors: editableTextState.contextMenuAnchors,
-                          buttonItems: [
-                            ContextMenuButtonItem(
-                              label: 'علّم',
-                              onPressed: () {
-                                editableTextState.hideToolbar();
-                                final selPageText = _pagination!
-                                    .pages[_pendingSelectionPage];
-                                _handleTextSelection(
-                                  selPageText,
-                                  _pendingSelectionPage,
-                                  _pendingSelection,
-                                  action: 'mark',
-                                );
-                              },
-                            ),
-                            ContextMenuButtonItem(
-                              label: 'ملاحظة',
-                              onPressed: () {
-                                editableTextState.hideToolbar();
-                                final selPageText = _pagination!
-                                    .pages[_pendingSelectionPage];
-                                _handleTextSelection(
-                                  selPageText,
-                                  _pendingSelectionPage,
-                                  _pendingSelection,
-                                  action: 'note',
-                                );
-                              },
-                            ),
-                            ContextMenuButtonItem(
-                              label: 'نسخ',
-                              onPressed: () {
-                                editableTextState.copySelection(
-                                    SelectionChangedCause.toolbar);
-                              },
-                            ),
-                          ],
-                        );
-                      },
+                      // البار الافتراضي بيتلغي — بار التطبيق هو اللي بيظهر.
+                      contextMenuBuilder: (context, editableTextState) =>
+                          const SizedBox.shrink(),
                     ),
                   ),
                   if (isResumePage)
@@ -929,6 +920,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -998,8 +990,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required String action,
   }) {
     if (selected.trim().isEmpty) return;
-    final idx = pageText.indexOf(selected);
-    final anchor = idx >= 0 ? idx : 0;
+    // الموضع اللي اتحدد فعلاً. indexOf كان بيرجع أول تطابق للنص في الصفحة،
+    // فكانت العلامة تتحفظ في مكان تاني غير اللي اتحدد.
+    var anchor = _pendingSelectionStart;
+    if (anchor < 0 || anchor >= pageText.length) {
+      final idx = pageText.indexOf(selected);
+      anchor = idx >= 0 ? idx : 0;
+    }
     final b = sentenceBounds(pageText, anchor);
     final sentence = pageText.substring(b.start, b.end).trim();
     if (sentence.isEmpty) return;
@@ -1291,6 +1288,134 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ],
         ),
       ),
+      ),
+    );
+  }
+
+  /// بار التحديد بتاع التطبيق: حفظ / تعليق / نسخ / رجوع.
+  /// بيتثبت على موضع الإصبع نفسه، مش على هندسة بار فلاتر الافتراضي.
+  Widget _selectionMenu(QareeColors colors) {
+    final box = _readerRootKey.currentContext?.findRenderObject() as RenderBox?;
+    final size = box?.size ?? MediaQuery.of(context).size;
+    final anchor = (box != null && _pressGlobal != null)
+        ? box.globalToLocal(_pressGlobal!)
+        : null;
+    const menuW = 304.0;
+    const menuH = 54.0;
+    final cx = anchor?.dx ?? size.width / 2;
+    final cy = anchor?.dy ?? size.height / 2;
+    final maxLeft = (size.width - menuW - 8).clamp(8.0, 100000.0).toDouble();
+    final maxTop = (size.height - menuH - 8).clamp(8.0, 100000.0).toDouble();
+    final left = (cx - menuW / 2).clamp(8.0, maxLeft).toDouble();
+    var top = cy - menuH - 18;
+    if (top < 8) top = cy + 26;
+    top = top.clamp(8.0, maxTop).toDouble();
+
+    void hide() {
+      if (!mounted) return;
+      setState(() => _selMenuVisible = false);
+    }
+
+    String selPageText() {
+      final p = _pagination;
+      if (p == null ||
+          _pendingSelectionPage < 0 ||
+          _pendingSelectionPage >= p.pages.length) {
+        return '';
+      }
+      return p.pages[_pendingSelectionPage];
+    }
+
+    Widget action(String label, IconData icon, VoidCallback onTap,
+        {bool primary = false}) {
+      final c = primary ? colors.primary : colors.text;
+      return Expanded(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 20, color: c),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: c,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: hide,
+            ),
+          ),
+          Positioned(
+            left: left,
+            top: top,
+            width: menuW,
+            child: Material(
+              elevation: 10,
+              color: colors.card,
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                height: menuH,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: colors.line),
+                ),
+                child: Row(
+                  children: [
+                    action('حفظ', Icons.bookmark_add_outlined, () {
+                      final t = selPageText();
+                      hide();
+                      _handleTextSelection(
+                          t, _pendingSelectionPage, _pendingSelection,
+                          action: 'mark');
+                    }, primary: true),
+                    action('تعليق', Icons.edit_note, () {
+                      final t = selPageText();
+                      hide();
+                      _handleTextSelection(
+                          t, _pendingSelectionPage, _pendingSelection,
+                          action: 'note');
+                    }),
+                    action('نسخ', Icons.copy_rounded, () {
+                      final t = _pendingSelection;
+                      hide();
+                      Clipboard.setData(ClipboardData(text: t));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('تم النسخ',
+                              style: TextStyle(
+                                  fontFamily: 'NotoKufiArabic')),
+                          duration: Duration(seconds: 1),
+                        ),
+                      );
+                    }),
+                    action('رجوع', Icons.close, hide),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

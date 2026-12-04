@@ -58,8 +58,10 @@ class Book {
     this.colorSeed = 0,
   });
 
+  // النسبة = موضعك في الكتاب (نفس معنى رقم الصفحة في الهيدر):
+  // صفحة ١ من ٢٦ = ٤٪ وفاضل ٢٥ صفحة.
   double get progress =>
-      totalPages <= 1 ? 0 : (currentPage - 1 + scrollFraction) / totalPages;
+      totalPages <= 1 ? 0 : (currentPage + scrollFraction) / totalPages;
 
   int get remainingPages =>
       (totalPages - currentPage).clamp(0, totalPages);
