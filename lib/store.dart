@@ -65,13 +65,12 @@ class AppStore extends ChangeNotifier {
   double get brightness => _get<double>('brightness', -1);
   set brightness(double v) => _set('brightness', v);
 
+  /// السطوع الفعلي: لو المستخدم حرّك السلايدر نستخدم قيمته، وإلا سطوع
+  /// كامل. (قبل كده كنا نغمّق الصفحة تلقائي حسب الساعة — ٥٥٪ بعد ١٠
+  /// بالليل — فكانت الشاشة تبان غامقة من غير ما هو يختار.)
   double effectiveBrightness() {
     final b = brightness;
-    if (b >= 0) return b;
-    final h = DateTime.now().hour;
-    if (h >= 22 || h < 6) return 0.55;
-    if (h >= 18) return 0.8;
-    return 1.0;
+    return b >= 0 ? b : 1.0;
   }
 
   double get fontScale => _get<double>('fontScale', 1.0);
