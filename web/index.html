@@ -108,6 +108,62 @@
       } catch (e) { return ''; }
     };
   </script>
+  <!--
+    زرار «فيه تحديث جديد»: الـservice worker لما بينزّل نسخة جديدة بيفضل
+    مستني (waiting) والنسخة القديمة هي اللي شغالة. هنا نلاحظ الانتظار ده،
+    نطلع زرار، ولما يتداس نطلب من الـworker الجديد ياخد مكان القديم ونعمل
+    reload. مفيش أي مسح للداتا: الكتب والعلامات والملاحظات في IndexedDB
+    وبتفضل زي ما هي بعد الـreload.
+  -->
+  <div id="updBar" dir="rtl" style="display:none;position:fixed;left:12px;right:12px;bottom:18px;z-index:99999;">
+    <button id="updBtn" type="button" style="width:100%;border:0;cursor:pointer;background:#1F4739;color:#fff;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:15px;font-weight:700;padding:14px 18px;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.28);">فيه تحديث جديد، اضغط هنا</button>
+  </div>
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      var bar = document.getElementById('updBar');
+      var btn = document.getElementById('updBtn');
+      var hadController = !!navigator.serviceWorker.controller;
+
+      function show() { if (bar) bar.style.display = 'block'; }
+
+      // الـservice worker بتاع Flutter بيعمل skipWaiting بنفسه، فالنسخة
+      // الجديدة مش بتستنى: بتاخد مكان القديمة على طول وبتطلق
+      // controllerchange. عندنا بنستغل اللحظة دي ونطلّع الزرار بدل ما
+      // نعمل reload لوحدنا في نص القراءة.
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (hadController) show();
+      });
+
+      function watch(reg) {
+        if (!reg) return;
+        if (reg.waiting && hadController) show();
+        reg.addEventListener('updatefound', function () {
+          var nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', function () {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) show();
+          });
+        });
+      }
+
+      navigator.serviceWorker.ready.then(function (reg) {
+        watch(reg);
+        // فحص هادي كل ١٠ دقايق: لو فيه نسخة جديدة على السيرفر تتنزّل وتظهر
+        // الزرار. مش بيلمس أي حاجة شغالة.
+        setInterval(function () { reg.update().catch(function () {}); }, 600000);
+      }).catch(function () {});
+      navigator.serviceWorker.getRegistration().then(watch).catch(function () {});
+
+      if (btn) btn.addEventListener('click', function () {
+        btn.disabled = true;
+        btn.textContent = 'بيحدّث…';
+        // reload عادي: الكتب والعلامات والملاحظات كلها في IndexedDB ومش
+        // بتتمسح، والنسخة الجديدة بقت هي اللي بتخدم الملفات.
+        location.reload();
+      });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
