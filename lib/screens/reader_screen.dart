@@ -60,6 +60,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   DateTime _pdfLpStart = DateTime.now();
   Offset _pdfLpPos = Offset.zero;
   int _pdfSelPage = 0;
+  // تحديد PDF على مستوى الكلمة: العنصر (السطر) المحدد + كلماته + النطاق.
+  PdfTextItem? _pdfSelItem;
+  List<PdfWord> _pdfWords = const <PdfWord>[];
+  int _pdfWordStart = -1;
+  int _pdfWordEnd = -1;
+  Offset _pdfDragPos = Offset.zero;
   final Map<int, Uint8List> _imgCache = {};
   final Set<int> _rendering = {};
   bool _pdfError = false;
@@ -1688,6 +1694,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       builder: (ctx, c) {
         final scale = c.maxWidth / info.width;
         _pdfTextScale[pageNo] = scale;
+        final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
         return Listener(
           onPointerDown: (e) {
             _pdfLpStart = DateTime.now();
@@ -1698,7 +1705,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             debugPrint('PDFLP held=${held.inMilliseconds} d=${(e.localPosition - _pdfLpPos).distance.toStringAsFixed(1)} pos=${_pdfLpPos.dx.toStringAsFixed(0)},${_pdfLpPos.dy.toStringAsFixed(0)} scale=${scale.toStringAsFixed(3)}');
             if (held.inMilliseconds > 450 &&
                 (e.localPosition - _pdfLpPos).distance < 14) {
-              _selectPdfLineAt(pageNo, _pdfLpPos, scale, info);
+              _selectPdfWordAt(pageNo, _pdfLpPos, scale, info);
             }
           },
           child: SelectionArea(
@@ -1710,7 +1717,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             }
           },
           child: Stack(
-            children: info.items.map((it) {
+            children: <Widget>[...info.items.map((it) {
               return Positioned(
                 left: it.x * scale,
                 top: (info.height - it.y - it.h) * scale,
@@ -1731,28 +1738,93 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ),
                 ),
               );
-            }).toList(),
+            }).toList(), ..._pdfSelOverlay(pageNo, info, scale, colors)],
           ),
         ));
       },
     );
   }
 
-  /// تختار السطر اللي تحت الإصبع على صفحة PDF فيها نص.
-  void _selectPdfLineAt(
-      int pageNo, Offset p, double scale, PdfTextPage info) {
-    if (scale <= 0) return;
+  /// كلمة داخل سطر PDF: نصها + حدودها في إحداثيات الصفحة.
+  List<PdfWord> _wordsOfItem(PdfTextItem it, double scale) {
+    final out = <PdfWord>[];
+    final re = RegExp(r'\S+');
+    final style = TextStyle(
+      fontFamily: 'NotoNaskhArabic',
+      fontSize: it.h * scale,
+      height: 1.0,
+    );
+    final ms = re.allMatches(it.text).toList();
+    if (ms.isEmpty) return out;
+    final widths = <double>[];
+    var total = 0.0;
+    for (final m in ms) {
+      final tp = TextPainter(
+        text: TextSpan(text: m.group(0), style: style),
+        textDirection: it.rtl ? TextDirection.rtl : TextDirection.ltr,
+      )..layout();
+      final w = scale > 0 ? tp.width / scale : tp.width;
+      widths.add(w);
+      total += w;
+    }
+    // نطابق مجموع عرض الكلمات مع عرض السطر الحقيقي من pdf.js
+    final k = total > 0 ? it.w / total : 1.0;
+    if (it.rtl) {
+      // العربي: أول كلمة منطقياً على يمين السطر
+      var xr = it.x + it.w;
+      for (var i = 0; i < ms.length; i++) {
+        final w = widths[i] * k;
+        xr -= w;
+        out.add(PdfWord(ms[i].group(0)!, xr, xr + w));
+      }
+    } else {
+      var x = it.x;
+      for (var i = 0; i < ms.length; i++) {
+        final w = widths[i] * k;
+        out.add(PdfWord(ms[i].group(0)!, x, x + w));
+        x += w;
+      }
+    }
+    return out;
+  }
 
-    // إحداثيات الصفحة (نقاط) من موضع الإصبع جوه صندوق الصفحة نفسه.
+  int _wordIndexIn(List<PdfWord> words, double pageX) {
+    if (words.isEmpty) return -1;
+    var best = 0;
+    var bestD = double.infinity;
+    for (var i = 0; i < words.length; i++) {
+      final w = words[i];
+      if (pageX >= w.x0 && pageX <= w.x1) return i;
+      final d = pageX < w.x0 ? w.x0 - pageX : pageX - w.x1;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  String _pdfSelText() {
+    if (_pdfWords.isEmpty) return '';
+    final s0 = _pdfWordStart.clamp(0, _pdfWords.length - 1);
+    final e0 = _pdfWordEnd.clamp(s0, _pdfWords.length - 1);
+    return _pdfWords.sublist(s0, e0 + 1).map((w) => w.text).join(' ');
+  }
+
+  void _clearPdfSel() {
+    _pdfSel.value = '';
+    _pdfSelItem = null;
+    _pdfWords = const <PdfWord>[];
+    _pdfWordStart = -1;
+    _pdfWordEnd = -1;
+  }
+
+  /// الضغطة المطوّلة على PDF: تبدأ بالكلمة اللي تحت الإصبع (مش السطر كله).
+  void _selectPdfWordAt(
+      int pageNo, Offset p, double scale, PdfTextPage info) {
+    if (scale <= 0 || info.items.isEmpty) return;
     final pageX = p.dx / scale;
     final pageY = info.height - p.dy / scale;
-    final i0 = info.items.isEmpty ? null : info.items.first;
-    debugPrint('PDFHIT p=(${pageX.toStringAsFixed(1)},${pageY.toStringAsFixed(1)}) n=${info.items.length} i0=(${i0?.x.toStringAsFixed(1)},${i0?.y.toStringAsFixed(1)},${i0?.w.toStringAsFixed(1)},${i0?.h.toStringAsFixed(1)}) ph=${info.height.toStringAsFixed(1)}');
-    // أقرب سطر لموضع الإصبع رأسياً (بينزل لنص ارتفاع السطر)، وبشرط
-    // إن الإصبع جوه عرض السطر أفقياً.
-    // اختيار أقرب سطر بتساهل: الإصبع نادراً ما يقع جوه صندوق السطر
-    // بالظبط، وكان الشرط القديم (لازم يكون جوه عرض السطر ±٨) بيرفض
-    // اللمسة على المسافات أو بين الكلمات فمفيش تحديد خالص.
     PdfTextItem? best;
     var bestScore = double.infinity;
     for (final it in info.items) {
@@ -1768,25 +1840,111 @@ class _ReaderScreenState extends State<ReaderScreen> {
         bestScore = score;
       }
     }
-    if (best != null) {
-      debugPrint('PDFHIT ok score=${bestScore.toStringAsFixed(1)}');
-      _pdfSelPage = pageNo;
-      _pdfSel.value = best.text.trim();
+    if (best == null) return;
+    final words = _wordsOfItem(best, scale);
+    if (words.isEmpty) {
+      // سطر مفيهوش كلمات (رموز بس): نرجع للسطر كامل
+      setState(() {
+        _pdfSelPage = pageNo;
+        _pdfSelItem = null;
+        _pdfWords = const <PdfWord>[];
+        _pdfWordStart = -1;
+        _pdfWordEnd = -1;
+        _pdfSel.value = best!.text.trim();
+      });
       return;
     }
-    for (final it in info.items) {
-      // نافذة السطر: من فوقه بمسافة سطر لنصه، وبنقبل النص اللي فوق
-      // الخط واللي تحته لأن الإصبع مش بيتحط على البيزلاين بالظبط.
-      if (pageX >= it.x - 6 &&
-          pageX <= it.x + it.w + 6 &&
-          pageY >= it.y - it.h * 1.3 &&
-          pageY <= it.y + it.h * 1.0) {
-        debugPrint('PDFHIT ok pageY=${pageY.toStringAsFixed(0)} pageX=${pageX.toStringAsFixed(0)}');
-        _pdfSelPage = pageNo;
-        _pdfSel.value = it.text.trim();
-        return;
-      }
+    final idx = _wordIndexIn(words, pageX);
+    setState(() {
+      _pdfSelPage = pageNo;
+      _pdfSelItem = best;
+      _pdfWords = words;
+      _pdfWordStart = idx;
+      _pdfWordEnd = idx;
+      _pdfSel.value = words[idx].text;
+    });
+  }
+
+  /// مستطيل التحديد + مقابض التوسيع على كلمات PDF المحددة.
+  List<Widget> _pdfSelOverlay(
+      int pageNo, PdfTextPage info, double scale, QareeColors colors) {
+    final it = _pdfSelItem;
+    if (it == null || _pdfSelPage != pageNo || _pdfWords.isEmpty) {
+      return const <Widget>[];
     }
+    final s0 = _pdfWordStart.clamp(0, _pdfWords.length - 1);
+    final e0 = _pdfWordEnd.clamp(s0, _pdfWords.length - 1);
+    final x0 = _pdfWords[s0].x0 < _pdfWords[e0].x0
+        ? _pdfWords[s0].x0
+        : _pdfWords[e0].x0;
+    final x1 = _pdfWords[s0].x1 > _pdfWords[e0].x1
+        ? _pdfWords[s0].x1
+        : _pdfWords[e0].x1;
+    final top = (info.height - it.y - it.h) * scale;
+    final h = it.h * scale * 1.5;
+
+    Widget handle(double x, bool isStart) => Positioned(
+          left: x * scale - 11,
+          top: top + h - 8,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) => _pdfDragPos = Offset(x * scale, top),
+            onPointerMove: (e) {
+              _pdfDragPos += e.delta;
+              final idx = _wordIndexIn(_pdfWords, _pdfDragPos.dx / scale);
+              if (idx < 0) return;
+              setState(() {
+                if (isStart) {
+                  _pdfWordStart = idx.clamp(0, _pdfWordEnd);
+                } else {
+                  _pdfWordEnd =
+                      idx.clamp(_pdfWordStart, _pdfWords.length - 1);
+                }
+                _pdfSel.value = _pdfSelText();
+              });
+            },
+            child: Container(
+              width: 22,
+              height: 26,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(11),
+                  bottom: Radius.circular(5),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.22),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: const Align(
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: SizedBox(
+                      width: 9, height: 2, child: ColoredBox(color: Colors.white)),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    return [
+      Positioned(
+        left: x0 * scale,
+        top: top,
+        width: (x1 - x0) * scale,
+        height: h,
+        child: IgnorePointer(
+          child: ColoredBox(color: colors.primary.withOpacity(0.22)),
+        ),
+      ),
+      handle(it.rtl ? x1 : x0, true),
+      handle(it.rtl ? x0 : x1, false),
+    ];
   }
 
   Widget _pdfSelBar(QareeColors colors, int pageNo) {
@@ -1802,19 +1960,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         b('حفظ', () {
           final t = _pdfSel.value;
-          _pdfSel.value = '';
+          _clearPdfSel();
           _addBookmarkHere(quote: t);
         }),
         b('تعليق', () {
           final t = _pdfSel.value;
-          _pdfSel.value = '';
+          _clearPdfSel();
           _openNoteCard(quote: t, page: pageNo);
         }),
         b('نسخ', () {
           Clipboard.setData(ClipboardData(text: _pdfSel.value));
-          _pdfSel.value = '';
+          _clearPdfSel();
         }),
-        b('رجوع', () => _pdfSel.value = ''),
+        b('رجوع', _clearPdfSel),
       ]),
     );
   }
@@ -1968,4 +2126,11 @@ class _SelectionPainter extends CustomPainter {
       old.selection != selection ||
       old.painter != painter ||
       old.color != color;
+}
+
+/// كلمة واحدة داخل سطر PDF مع حدودها في إحداثيات الصفحة.
+class PdfWord {
+  PdfWord(this.text, this.x0, this.x1);
+  final String text;
+  final double x0, x1;
 }
