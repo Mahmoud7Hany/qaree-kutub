@@ -1053,7 +1053,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _startSelection(
       int pageIndex, String pageText, TextPainter painter, Offset local) {
     final off = painter.getPositionForOffset(local).offset;
-    final b = sentenceBounds(pageText, off);
+    // البداية كلمة واحدة تحت الإصبع — التوسيع والتضييق بمقابض التحديد.
+    final b = wordBounds(pageText, off);
     final s = b.start.clamp(0, pageText.length);
     final e = b.end.clamp(0, pageText.length);
     if (e <= s) return;
@@ -1229,16 +1230,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
       final idx = pageText.indexOf(selected);
       anchor = idx >= 0 ? idx : 0;
     }
-    final b = sentenceBounds(pageText, anchor);
-    final sentence = pageText.substring(b.start, b.end).trim();
-    if (sentence.isEmpty) return;
+    // اللي اتحدد بالظبط هو اللي بيتحفظ (مش الجملة كلها)، عشان المستخدم
+    // يتحكم: كلمة واحدة أو أكتر حسب ما يوسّع بالمقابض.
+    final quote = selected.trim();
+    if (quote.isEmpty) return;
     final pageStart = _pagination!.pageStartOffsets[pageIndex];
-    final charOffset = pageStart + b.start;
+    final charOffset = pageStart + anchor;
     if (action == 'mark') {
-      _addBookmarkHere(quote: sentence, charOffset: charOffset);
+      _addBookmarkHere(quote: quote, charOffset: charOffset);
     } else {
       _openNoteCard(
-        quote: sentence,
+        quote: quote,
         page: pageIndex + 1,
         charOffset: charOffset,
       );
@@ -1748,21 +1750,26 @@ class _ReaderScreenState extends State<ReaderScreen> {
     debugPrint('PDFHIT p=(${pageX.toStringAsFixed(1)},${pageY.toStringAsFixed(1)}) n=${info.items.length} i0=(${i0?.x.toStringAsFixed(1)},${i0?.y.toStringAsFixed(1)},${i0?.w.toStringAsFixed(1)},${i0?.h.toStringAsFixed(1)}) ph=${info.height.toStringAsFixed(1)}');
     // أقرب سطر لموضع الإصبع رأسياً (بينزل لنص ارتفاع السطر)، وبشرط
     // إن الإصبع جوه عرض السطر أفقياً.
+    // اختيار أقرب سطر بتساهل: الإصبع نادراً ما يقع جوه صندوق السطر
+    // بالظبط، وكان الشرط القديم (لازم يكون جوه عرض السطر ±٨) بيرفض
+    // اللمسة على المسافات أو بين الكلمات فمفيش تحديد خالص.
     PdfTextItem? best;
-    var bestDy = double.infinity;
+    var bestScore = double.infinity;
     for (final it in info.items) {
       final cy = it.y - it.h / 2; // منتصف السطر
       final dy = (pageY - cy).abs();
-      if (pageX >= it.x - 8 &&
-          pageX <= it.x + it.w + 8 &&
-          dy < bestDy &&
-          dy <= it.h * 1.6) {
+      if (dy > it.h * 2.4) continue;
+      final dx = pageX < it.x
+          ? it.x - pageX
+          : (pageX > it.x + it.w ? pageX - it.x - it.w : 0.0);
+      final score = dy + dx * 0.3;
+      if (score < bestScore) {
         best = it;
-        bestDy = dy;
+        bestScore = score;
       }
     }
     if (best != null) {
-      debugPrint('PDFHIT ok dy=${bestDy.toStringAsFixed(1)}');
+      debugPrint('PDFHIT ok score=${bestScore.toStringAsFixed(1)}');
       _pdfSelPage = pageNo;
       _pdfSel.value = best.text.trim();
       return;

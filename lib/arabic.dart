@@ -88,3 +88,36 @@ bool isMostlyArabic(String text) {
   while (end > start && text[end - 1].trim().isEmpty) end--;
   return (start: start, end: end);
 }
+
+/// حدود الكلمة حول [index] — الضغط المطوّل يبدأ بكلمة واحدة تحت الإصبع،
+/// وبعدها المستخدم يوسّع أو يضيّق بالمقابض. الفواصل: مسافة/سطر جديد/ترقيم.
+({int start, int end}) wordBounds(String text, int index) {
+  if (text.isEmpty) return (start: 0, end: 0);
+  bool sep(int i) {
+    if (i < 0 || i >= text.length) return true;
+    final ch = text[i];
+    if (ch.trim().isEmpty) return true;
+    return '،؛؟!.:«»"\'()[]{}—–…ـ-*'.contains(ch);
+  }
+
+  var i = index.clamp(0, text.length - 1);
+  if (sep(i)) {
+    // المؤشر وقع على فاصل: نلزق بأقرب حرف قبله أو بعده.
+    if (!sep(i - 1)) {
+      i = i - 1;
+    } else if (!sep(i + 1)) {
+      i = i + 1;
+    } else {
+      return (start: i, end: i);
+    }
+  }
+  var s = i;
+  var e = i + 1;
+  while (!sep(s - 1)) {
+    s--;
+  }
+  while (!sep(e)) {
+    e++;
+  }
+  return (start: s, end: e);
+}
