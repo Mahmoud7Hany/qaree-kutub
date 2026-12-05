@@ -1693,6 +1693,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return LayoutBuilder(
       builder: (ctx, c) {
         final scale = c.maxWidth / info.width;
+        // المقياس الرأسي من ارتفاع الصندوق نفسه: الصورة المرسومة ممكن
+        // تكون نسبة أبعادها مختلفة شوية عن مقاس الصفحة المعلن، ولو
+        // استخدمنا مقياس العرض في الرأسي التظليل ينزل تحت السطر.
+        var sy = scale;
+        if (c.maxHeight.isFinite && c.maxHeight > 0) {
+          sy = c.maxHeight / info.height;
+        }
         _pdfTextScale[pageNo] = scale;
         final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
         return Listener(
@@ -1702,10 +1709,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
           },
           onPointerUp: (e) {
             final held = DateTime.now().difference(_pdfLpStart);
-            debugPrint('PDFLP held=${held.inMilliseconds} d=${(e.localPosition - _pdfLpPos).distance.toStringAsFixed(1)} pos=${_pdfLpPos.dx.toStringAsFixed(0)},${_pdfLpPos.dy.toStringAsFixed(0)} scale=${scale.toStringAsFixed(3)}');
             if (held.inMilliseconds > 450 &&
                 (e.localPosition - _pdfLpPos).distance < 14) {
-              _selectPdfWordAt(pageNo, _pdfLpPos, scale, info);
+              _selectPdfWordAt(pageNo, _pdfLpPos, scale, sy, info);
             }
           },
           child: SelectionArea(
@@ -1720,9 +1726,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
             children: <Widget>[...info.items.map((it) {
               return Positioned(
                 left: it.x * scale,
-                top: (info.height - it.y - it.h) * scale,
+                top: (info.height - it.y - it.h) * sy,
                 width: it.w * scale,
-                height: it.h * scale * 1.4,
+                height: it.h * sy * 1.4,
                 child: Text(
                   it.text,
                   maxLines: 1,
@@ -1731,14 +1737,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   textDirection:
                       it.rtl ? TextDirection.rtl : TextDirection.ltr,
                   style: TextStyle(
-                    fontSize: it.h * scale,
+                    fontSize: it.h * sy,
                     height: 1.0,
                     fontFamily: 'NotoNaskhArabic',
                     color: Colors.transparent,
                   ),
                 ),
               );
-            }).toList(), ..._pdfSelOverlay(pageNo, info, scale, colors)],
+            }).toList(),
+                ..._pdfSelOverlay(pageNo, info, scale, sy, colors)],
           ),
         ));
       },
@@ -1821,10 +1828,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   /// الضغطة المطوّلة على PDF: تبدأ بالكلمة اللي تحت الإصبع (مش السطر كله).
   void _selectPdfWordAt(
-      int pageNo, Offset p, double scale, PdfTextPage info) {
-    if (scale <= 0 || info.items.isEmpty) return;
+      int pageNo, Offset p, double scale, double sy, PdfTextPage info) {
+    if (scale <= 0 || sy <= 0 || info.items.isEmpty) return;
     final pageX = p.dx / scale;
-    final pageY = info.height - p.dy / scale;
+    final pageY = info.height - p.dy / sy;
     PdfTextItem? best;
     var bestScore = double.infinity;
     for (final it in info.items) {
@@ -1866,8 +1873,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   /// مستطيل التحديد + مقابض التوسيع على كلمات PDF المحددة.
-  List<Widget> _pdfSelOverlay(
-      int pageNo, PdfTextPage info, double scale, QareeColors colors) {
+  List<Widget> _pdfSelOverlay(int pageNo, PdfTextPage info, double scale,
+      double sy, QareeColors colors) {
     final it = _pdfSelItem;
     if (it == null || _pdfSelPage != pageNo || _pdfWords.isEmpty) {
       return const <Widget>[];
@@ -1880,8 +1887,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final x1 = _pdfWords[s0].x1 > _pdfWords[e0].x1
         ? _pdfWords[s0].x1
         : _pdfWords[e0].x1;
-    final top = (info.height - it.y - it.h) * scale;
-    final h = it.h * scale * 1.5;
+    final top = (info.height - it.y - it.h) * sy;
+    final h = it.h * sy * 1.5;
 
     Widget handle(double x, bool isStart) => Positioned(
           left: x * scale - 11,
