@@ -179,13 +179,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _renderThumb(PdfDocument doc) async {
     try {
-      final page = await _serializeRender(() => doc.getPage(1));
-      final img = await _serializeRender(() => page.render(
+      final page = await doc.getPage(1);
+      final img = await page.render(
         width: 220,
         height: 220 * page.height / page.width,
         format: PdfPageImageFormat.jpeg,
         quality: 70,
-      ));
+      );
       await page.close();
       if (img != null && !_disposed) {
         store.saveThumb(_book!.id, img.bytes);
@@ -1370,37 +1370,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// صورة صفحة PDF. الأصل زي ما كان، وزيادة: لو الرندر فشل بنعلّم
   /// الصفحة فاشلة ونعمل setState، فتظهر رسالة «إعادة المحاولة» بدل
   /// مستطيل فاضي يفضل كده لحد ما المستخدم يقلب صفحة تانية.
-  // رندر واحد بس في نفس الوقت على نفس المستند. طلبين مع بعض (مصغّرة
-  // الغلاف + صفحة) كانوا بيرجعوا صورة فاضية، والصفحة تفضل مستطيل رمادي.
-  Future<void> _renderLock = Future<void>.value();
-
-  Future<T> _serializeRender<T>(Future<T> Function() job) async {
-    final prev = _renderLock;
-    final gate = Completer<void>();
-    _renderLock = gate.future;
-    await prev;
-    try {
-      return await job();
-    } finally {
-      gate.complete();
-    }
-  }
-
   Future<Uint8List?> _pageImage(int page, {bool retry = false}) async {
     if (retry) _imgFailed.remove(page);
     if (_imgCache.containsKey(page)) return _imgCache[page];
     if (_rendering.contains(page) || _pdfDoc == null) return null;
     _rendering.add(page);
     try {
-      final p = await _serializeRender(() => _pdfDoc!.getPage(page));
+      final p = await _pdfDoc!.getPage(page);
       final w = 1080.0;
-      final img = await _serializeRender(() => p.render(
+      final img = await p.render(
         width: w,
         height: w * p.height / p.width,
         format: PdfPageImageFormat.jpeg,
         quality: 85,
         backgroundColor: '#FFFFFF',
-      ));
+      );
       await p.close();
       final bytes = img?.bytes;
       if (bytes != null && bytes.isNotEmpty) {
