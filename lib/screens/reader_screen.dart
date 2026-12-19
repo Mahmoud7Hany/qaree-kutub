@@ -115,6 +115,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   String? _lastFitMode;
   // كنترولر تكبير لكل صفحة PDF — واحد لكل صفحة ونعمله dispose.
   final Map<int, TransformationController> _zoomCtrls = {};
+  // كاش TextPainter لكل صفحة: قبل كده كان بيتعمل painter جديد كل بناء
+  // ومن غير dispose (تسريب ذاكرة أصلية مع كل فريم في التمرير المتصل).
+  final Map<String, TextPainter> _painterCache = {};
+  final List<TextPainter> _painterRetired = [];
 
   /// عدد الصفحات اللي بيتعرض في الواجهة. بناخد الأكبر بين المحفوظ في
   /// الكتاب والتقسيم الحالي، لأن الكتابة بتتأخر فريم أو اتنين بعد التقسيم
@@ -258,6 +262,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
       c.dispose();
     }
     _zoomCtrls.clear();
+    for (final p in _painterCache.values) {
+      p.dispose();
+    }
+    _painterCache.clear();
+    for (final p in _painterRetired) {
+      p.dispose();
+    }
+    _painterRetired.clear();
     _pdfDoc?.close();
     WakelockPlus.disable().catchError((_) {});
     if (!kIsWeb) {
@@ -1143,7 +1155,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     double maxWidth, {
     bool isResumePage = false,
   }) {
-    return TextPainter(
+    // مفتاح الكاش: كل حاجة بتأثر على شكل النص وقياساته.
+    final key = '$pageIndex|${maxWidth.round()}|${store.themeKey}|'
+        '${store.baseFontSize}|${marks.length}|$isResumePage';
+    final hit = _painterCache[key];
+    if (hit != null) return hit;
+    final tp = TextPainter(
       text: TextSpan(
         style: _pageTextStyle(colors),
         children: _spansForPage(
@@ -1160,6 +1177,32 @@ class _ReaderScreenState extends State<ReaderScreen> {
       textScaler: MediaQuery.textScalerOf(context),
       locale: const Locale('ar'),
     )..layout(maxWidth: maxWidth);
+    // نسخة قديمة لنفس الصفحة (تغيّر مقاس/ثيم/حجم خط): بنشيلها من الكاش
+    // وبنأجّل dispose بتاعها لبعد الفريم — الشجرة لسه ممكن تكون بتستخدمها
+    // في الفريم الحالي.
+    final stale = _painterCache.keys
+        .where((k) => k.startsWith('$pageIndex|'))
+        .toList(growable: false);
+    for (final k in stale) {
+      final old = _painterCache.remove(k);
+      if (old != null) _painterRetired.add(old);
+    }
+    // سقف للكاش: الكتب الطويلة ما تكلّفش ذاكرة بلا حدود.
+    while (_painterCache.length > 24) {
+      final first = _painterCache.keys.first;
+      final old = _painterCache.remove(first);
+      if (old != null) _painterRetired.add(old);
+    }
+    _painterCache[key] = tp;
+    if (_painterRetired.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final old in _painterRetired) {
+          old.dispose();
+        }
+        _painterRetired.clear();
+      });
+    }
+    return tp;
   }
 
   /// ضغط مطوّل: نحدد الجملة اللي تحت الإصبع.
