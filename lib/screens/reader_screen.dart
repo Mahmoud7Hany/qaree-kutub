@@ -97,6 +97,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
   late final PageController _pageCtrl;
   final ScrollController _scrollCtrl = ScrollController();
   int _page = 1; // 1-based
+  // وضع «تمرير متصل»: بنسترجع موضع التمرير مرة واحدة بعد أول رسم،
+  // ومبنحفظش أي حاجة قبل ما المستخدم يمرر بنفسه — قبل كده أول إشعار
+  // تمرير كان بيرجّع الصفحة لـ١ ويكتب فوق المكان المحفوظ.
+  bool _scrollRestored = false;
+  bool _userScrolled = false;
+
+  /// عدد الصفحات اللي بيتعرض في الواجهة. بناخد الأكبر بين المحفوظ في
+  /// الكتاب والتقسيم الحالي، لأن الكتابة بتتأخر فريم أو اتنين بعد التقسيم
+  /// وكان ممكن تظهر «صفحة ١٤ من ٧».
+  int get _totalPages {
+    final saved = _book?.totalPages ?? 1;
+    final pag = _pagination?.count ?? 0;
+    final t = saved > pag ? saved : pag;
+    return t < 1 ? 1 : t;
+  }
   double _scrollFrac = 0;
   // موضع آخر ضغط على النص بإحداثيات الشاشة — بار التحديد بتاعنا بيتثبت عليه.
   Offset? _pressGlobal;
@@ -280,7 +295,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Future<void> _goToPage(int page) async {
-    final total = _book?.totalPages ?? 1;
+    final total = _totalPages;
     final target = page.clamp(1, total);
     if (store.flipAnimationOff) {
       _pageCtrl.jumpToPage(target - 1);
@@ -498,7 +513,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     }
     // رقم واحد لكل الشاشة: الهيدر والنسبة والمتبقي كلهم من نفس الصفحة.
-    final total = book.totalPages < 1 ? 1 : book.totalPages;
+    final total = _totalPages;
     final pageNo = _page.clamp(1, total);
     final progress = pageNo / total;
     final isScrollMode = store.fitMode == 'scroll';
@@ -1309,17 +1324,40 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         _ensurePagination(size);
         final pag = _pagination!;
+        // استرجاع موضع القراءة المحفوظ في الوضع المتصل (مرة واحدة).
+        if (!_scrollRestored) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _scrollRestored) return;
+            _scrollRestored = true;
+            if (!_scrollCtrl.hasClients) return;
+            final max = _scrollCtrl.position.maxScrollExtent;
+            final f = book.scrollFraction.clamp(0.0, 1.0);
+            if (max <= 0 || f <= 0) return;
+            _scrollCtrl.jumpTo(max * f);
+            _scrollFrac = f;
+            final approx = ((f * _totalPages).floor() + 1).clamp(1, _totalPages);
+            if (mounted && approx != _page) setState(() => _page = approx);
+          });
+        }
         return NotificationListener<ScrollNotification>(
           onNotification: (n) {
+            // أي تمرير حقيقي (بالإصبع أو بعجلة الماوس) معناه إن المستخدم
+            // بيتحرك — العجلة مش بتعمل ScrollStartNotification بسحب.
+            if (n is ScrollUpdateNotification) {
+              _userScrolled = true;
+            }
             if (n is ScrollEndNotification && _scrollCtrl.hasClients) {
+              // مفيش حفظ قبل ما المستخدم يمرر فعلًا (ومفيش حفظ أثناء
+              // استرجاع الموضع المحفوظ).
+              if (!_scrollRestored || !_userScrolled) return false;
               final max = _scrollCtrl.position.maxScrollExtent;
               _scrollFrac = max > 0
                   ? (_scrollCtrl.offset / max).clamp(0.0, 1.0)
                   : 0;
               // الصفحة الحالية من موضع التمرير — بلا هذا التحديث يفضل
               // الهيدر والعدّاد على صفحة الفتح رغم التمرير.
-              final approx = ((_scrollFrac * book.totalPages).floor() + 1)
-                  .clamp(1, book.totalPages);
+              final approx = ((_scrollFrac * _totalPages).floor() + 1)
+                  .clamp(1, _totalPages);
               if (approx != _page) {
                 _page = approx;
                 _pagesTurned++;
@@ -1401,7 +1439,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       if (p.width > 0 && p.height > 0) {
         _pageAspect[page] = p.width / p.height;
       }
-      final w = 1080.0;
+      const w = 1080.0;
       final img = await p.render(
         width: w,
         height: w * p.height / p.width,
@@ -1558,8 +1596,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       // فالتحديد بيفضل في مكانه.
                       child: Center(
                         child: AspectRatio(
-                          aspectRatio: _pageAspect[pageNo] ??
-                              (cached == null ? 0.75 : 0.75),
+                          aspectRatio: _pageAspect[pageNo] ?? 0.75,
                           child: Stack(
                         children: [
                           // في الوضع الليلي بنعتّم الصفحة (شفافية فوق خلفية
@@ -2211,33 +2248,66 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_pdfDoc == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return NotificationListener<ScrollNotification>(
-      onNotification: (n) {
-        if (n is ScrollEndNotification && _scrollCtrl.hasClients) {
-          final max = _scrollCtrl.position.maxScrollExtent;
-          _scrollFrac =
-              max > 0 ? (_scrollCtrl.offset / max).clamp(0.0, 1.0) : 0;
-          // الصفحة الحالية من موضع التمرير
-          final approx =
-              ((_scrollFrac * book.totalPages).floor() + 1)
-                  .clamp(1, book.totalPages);
-          if (approx != _page) {
-            _page = approx;
-            _pagesTurned++;
-          }
-          _saveProgressNow();
-          // بلا setState يفضل الهيدر والعدّاد على صفحة الفتح.
-          if (mounted) setState(() {});
+    return LayoutBuilder(
+      builder: (context, cons) {
+        // في الوضع المتصل مفيش PageView بيحدّد ارتفاع الصفحة، وكل محتوى
+        // كارت الـPDF جوه Stack بـPositioned.fill — فالارتفاع كان بيطلع
+        // صفر والمحتوى يبان فاضي (وكان مفيش مؤشر تحميل ظاهر خالص).
+        // بنحسب ارتفاع الكارت من نسبة الصفحة ومن عرض الشاشة.
+        final cardW = cons.maxWidth - 64; // padding القائمة + margin الكارت
+        // استرجاع موضع القراءة المحفوظ (مرة واحدة) — نفس منطق وضع النص.
+        if (!_scrollRestored) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _scrollRestored) return;
+            _scrollRestored = true;
+            if (!_scrollCtrl.hasClients) return;
+            final max = _scrollCtrl.position.maxScrollExtent;
+            final f = book.scrollFraction.clamp(0.0, 1.0);
+            if (max <= 0 || f <= 0) return;
+            _scrollCtrl.jumpTo(max * f);
+            _scrollFrac = f;
+            final approx = ((f * book.totalPages).floor() + 1)
+                .clamp(1, book.totalPages);
+            if (mounted && approx != _page) setState(() => _page = approx);
+          });
         }
-        return false;
+        return NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n is ScrollUpdateNotification) {
+              _userScrolled = true;
+            }
+            if (n is ScrollEndNotification && _scrollCtrl.hasClients) {
+              if (!_scrollRestored || !_userScrolled) return false;
+              final max = _scrollCtrl.position.maxScrollExtent;
+              _scrollFrac =
+                  max > 0 ? (_scrollCtrl.offset / max).clamp(0.0, 1.0) : 0;
+              // الصفحة الحالية من موضع التمرير
+              final approx = ((_scrollFrac * book.totalPages).floor() + 1)
+                  .clamp(1, book.totalPages);
+              if (approx != _page) {
+                _page = approx;
+                _pagesTurned++;
+              }
+              _saveProgressNow();
+              // بلا setState يفضل الهيدر والعدّاد على صفحة الفتح.
+              if (mounted) setState(() {});
+            }
+            return false;
+          },
+          child: ListView.builder(
+            controller: _scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            itemCount: book.totalPages,
+            itemBuilder: (context, index) {
+              final aspect = _pageAspect[index + 1] ?? 0.75;
+              return SizedBox(
+                height: cardW / aspect + 32,
+                child: _pdfPageView(colors, book, index + 1, store.fontScale),
+              );
+            },
+          ),
+        );
       },
-      child: ListView.builder(
-        controller: _scrollCtrl,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-        itemCount: book.totalPages,
-        itemBuilder: (context, index) =>
-            _pdfPageView(colors, book, index + 1, store.fontScale),
-      ),
     );
   }
 }

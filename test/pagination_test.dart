@@ -45,4 +45,18 @@ void main() {
     final pag = paginateText(text, width: 312, height: 600, fontSize: 18);
     expect((est - pag.count).abs(), lessThanOrEqualTo(3));
   });
+
+  test('التقسيم مش بيضيّع نص — ٢٣٤٠٠ حرف', () {
+    // النص ده كان بياخد ~١٢٦١ مللي (بحث ثنائي على كل الباقي). المهم
+    // إنه بعد التغيير لسه بيطلّع نفس المحتوى كامل من غير ما ياكل حروف.
+    const unit = 'القراءة هي الباب الذي يدخل منه الإنسان إلى عالم المعرفة. ';
+    final text = unit * (23400 ~/ unit.length);
+    final pag = paginateText(text,
+        width: 320, height: 520, fontSize: 18);
+    expect(pag.count, greaterThan(1));
+    final joined = pag.pages.join();
+    expect(joined.length, greaterThan(text.length * 0.9),
+        reason: 'نص ضايع في التقسيم');
+    expect(joined.contains('عالم المعرفة'), true);
+  });
 }

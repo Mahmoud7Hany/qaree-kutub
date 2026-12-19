@@ -12,7 +12,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:http/http.dart' as http;
 
 import 'material_icons_subset.dart';
 import 'screens/library_screen.dart';
@@ -43,46 +42,9 @@ Future<void> _loadWebFonts() async {
   } catch (_) {
     // فشل تحميل الأيقونات لا يوقف التطبيق.
   }
-  const fonts = <(String family, String url)>[
-    (
-      'NotoKufiArabic',
-      'https://fonts.gstatic.com/s/notokufiarabic/v27/CSRp4ydQnPyaDxEXLFF6LZVLKrodhu8t57o1kDc5Wh5v34bP.ttf'
-    ),
-    (
-      'NotoKufiArabic',
-      'https://fonts.gstatic.com/s/notokufiarabic/v27/CSRp4ydQnPyaDxEXLFF6LZVLKrodhu8t57o1kDc5Wh6I2IbP.ttf'
-    ),
-    (
-      'NotoNaskhArabic',
-      'https://fonts.gstatic.com/s/notonaskharabic/v44/RrQ5bpV-9Dd1b1OAGA6M9PkyDuVBePeKNaxcsss0Y7bwvc5krA.ttf'
-    ),
-    (
-      'NotoNaskhArabic',
-      'https://fonts.gstatic.com/s/notonaskharabic/v44/RrQ5bpV-9Dd1b1OAGA6M9PkyDuVBePeKNaxcsss0Y7bwWslkrA.ttf'
-    ),
-  ];
-  Future<void> loadOne((String, String) font) async {
-    final (family, url) = font;
-    try {
-      final resp = await http
-          .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 4));
-      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
-        final loader = FontLoader(family);
-        loader.addFont(Future.value(resp.bodyBytes.buffer.asByteData()));
-        await loader.load();
-      }
-    } catch (_) {
-      // خط واحد فشل — لا يوقف التطبيق ولا باقي الخطوط.
-    }
-  }
-
-  try {
-    await Future.wait(fonts.map(loadOne))
-        .timeout(const Duration(seconds: 6));
-  } on TimeoutException {
-    // انتهت المهلة — الخطوط التي اكتملت تكفي، والباقي يُتجاهل.
-  }
+  // خطوط Noto العربية مضمّنة في التطبيق (assets/fonts + قسم fonts في
+  // pubspec)، فمفيش داعي نطلبها من fonts.gstatic.com في كل تشغيل بارد —
+  // الطلب ده كان بيبطّأ الإقلاع ويفشل أوفلاين من غير أي فايدة.
 }
 
 void main() {

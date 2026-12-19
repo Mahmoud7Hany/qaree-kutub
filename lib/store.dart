@@ -240,14 +240,18 @@ class AppStore extends ChangeNotifier {
       final old = bookById(existingBookId);
       if (old != null && old.kind == 'text') {
         final oldText = textOf(old.id) ?? '';
+        // عنوان الفصل ممكن يكون فاضي (المستخدم سابه فاضي) — لو دخلناه
+        // زي ما هو بيتحول لـ«null» جوه نص الكتاب.
+        final chapterLabel =
+            (chapterTitle ?? '').trim().isEmpty ? 'فصل جديد' : chapterTitle!.trim();
         final merged = oldText.isEmpty
             ? text
-            : '$oldText\n\n$chapterTitle\n$text';
+            : '$oldText\n\n$chapterLabel\n$text';
         final map = Map<String, dynamic>.from(_books.get(old.id) as Map);
         map['text'] = merged;
         final chapters = List<Chapter>.from(old.chapters)
           ..add(Chapter(
-              title: chapterTitle ?? 'فصل جديد',
+              title: chapterLabel,
               startPage: 1,
               charOffset: oldText.length));
         map['chapters'] =
@@ -479,47 +483,119 @@ class AppStore extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(data);
   }
 
+  /// استيراد نسخة احتياطية.
+  /// التحقق كله بيحصل الأول قبل أي كتابة: النسخة اللي أنواعها غلط كانت
+  /// بتكتب نص البيانات وبعدها ترمي TypeError، فتسيب المكتبة نص مكسور.
   Future<(int books, int bookmarks)> importJson(String jsonText) async {
-    final data = jsonDecode(jsonText) as Map<String, dynamic>;
-    var booksCount = 0;
-    var marksCount = 0;
-    final settings = data['settings'];
-    if (settings is Map) {
-      for (final e in settings.entries) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(jsonText);
+    } catch (_) {
+      throw const BackupFormatException(
+          'الملف مش JSON صالح — مش نسخة احتياطية من التطبيق.');
+    }
+    if (decoded is! Map) {
+      throw const BackupFormatException(
+          'الملف مش نسخة احتياطية — لازم يكون كائن JSON فيه settings وbooks.');
+    }
+    final data = Map<String, dynamic>.from(decoded);
+
+    final settingsRaw = data['settings'];
+    if (settingsRaw != null && settingsRaw is! Map) {
+      throw const BackupFormatException('الإعدادات في النسخة مش بالشكل المتوقع.');
+    }
+    final statsRaw = data['stats'];
+    if (statsRaw != null && statsRaw is! Map) {
+      throw const BackupFormatException('الإحصائيات في النسخة مش بالشكل المتوقع.');
+    }
+
+    final books = <Map<String, dynamic>>[];
+    final booksRaw = data['books'];
+    if (booksRaw != null) {
+      if (booksRaw is! List) {
+        throw const BackupFormatException('قائمة الكتب في النسخة مش قائمة.');
+      }
+      for (final b in booksRaw) {
+        if (b is! Map) {
+          throw const BackupFormatException('فيه عنصر في قائمة الكتب مش كتاب.');
+        }
+        final m = Map<String, dynamic>.from(b);
+        if (m['id'] == null || m['title'] is! String || m['kind'] is! String) {
+          throw const BackupFormatException(
+              'فيه كتاب في النسخة ناقص بياناته (id أو العنوان أو النوع).');
+        }
+        books.add(m);
+      }
+    }
+
+    final marks = <Map<String, dynamic>>[];
+    final marksRaw = data['bookmarks'];
+    if (marksRaw != null) {
+      if (marksRaw is! List) {
+        throw const BackupFormatException('قائمة العلامات في النسخة مش قائمة.');
+      }
+      for (final b in marksRaw) {
+        if (b is! Map) {
+          throw const BackupFormatException('فيه عنصر في العلامات مش علامة.');
+        }
+        final m = Map<String, dynamic>.from(b);
+        if (m['id'] == null || m['bookId'] == null) {
+          throw const BackupFormatException(
+              'فيه علامة في النسخة ناقصة بياناتها (id أو الكتاب).');
+        }
+        marks.add(m);
+      }
+    }
+
+    final pdfs = <String, Uint8List>{};
+    final pdfsRaw = data['pdfs'];
+    if (pdfsRaw != null) {
+      if (pdfsRaw is! Map) {
+        throw const BackupFormatException('ملفات PDF في النسخة مش بالشكل المتوقع.');
+      }
+      for (final e in pdfsRaw.entries) {
+        final v = e.value;
+        if (v is! String) {
+          throw const BackupFormatException('فيه ملف PDF في النسخة مش نص base64.');
+        }
+        try {
+          pdfs[e.key.toString()] = base64Decode(v);
+        } catch (_) {
+          throw const BackupFormatException('فيه ملف PDF في النسخة تالف (base64 غلط).');
+        }
+      }
+    }
+
+    // كل حاجة سليمة — نكتب دلوقتي.
+    if (settingsRaw is Map) {
+      for (final e in settingsRaw.entries) {
         await _settings.put(e.key.toString(), e.value);
       }
     }
-    final books = data['books'];
-    if (books is List) {
-      for (final b in books) {
-        final m = Map<String, dynamic>.from(b as Map);
-        await _books.put(m['id'].toString(), m);
-        booksCount++;
-      }
+    for (final m in books) {
+      await _books.put(m['id'].toString(), m);
     }
-    final marks = data['bookmarks'];
-    if (marks is List) {
-      for (final b in marks) {
-        final m = Map<String, dynamic>.from(b as Map);
-        await _bookmarks.put(m['id'].toString(), m);
-        marksCount++;
-      }
+    for (final m in marks) {
+      await _bookmarks.put(m['id'].toString(), m);
     }
-    final pdfs = data['pdfs'];
-    if (pdfs is Map) {
-      for (final e in pdfs.entries) {
-        try {
-          await _pdfs.put(e.key.toString(), base64Decode(e.value as String));
-        } catch (_) {}
-      }
+    for (final e in pdfs.entries) {
+      await _pdfs.put(e.key, e.value);
     }
-    final stats = data['stats'];
-    if (stats is Map) {
-      for (final e in stats.entries) {
+    if (statsRaw is Map) {
+      for (final e in statsRaw.entries) {
         await _stats.put(e.key.toString(), e.value);
       }
     }
     notifyListeners();
-    return (booksCount, marksCount);
+    return (books.length, marks.length);
   }
+
+}
+
+/// نسخة احتياطية غير صالحة — الرسالة بتوصل للمستخدم زي ما هي.
+class BackupFormatException implements Exception {
+  final String message;
+  const BackupFormatException(this.message);
+  @override
+  String toString() => message;
 }

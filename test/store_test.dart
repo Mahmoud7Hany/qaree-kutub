@@ -119,4 +119,59 @@ void main() {
     expect(updated.chapters.first.title, 'الفصل الثاني');
     expect((store.textOf(book.id) ?? '').contains('نص الفصل الثاني'), true);
   });
+
+  test('إضافة فصل بعنوان فاضي مش بتحقن كلمة null في النص', () async {
+    final book = await store.addTextBook(
+      title: 'كتاب الفصول',
+      text: 'نص الفصل الأول. ' * 20,
+    );
+    final updated = await store.addTextBook(
+      title: 'ignored',
+      text: 'نص الفصل التاني. ' * 20,
+      existingBookId: book.id,
+      chapterTitle: '   ',
+    );
+    final text = store.textOf(updated.id) ?? '';
+    expect(text.contains('null'), false,
+        reason: 'عنوان الفصل الفاضي بيتحول لـnull جوه النص');
+    expect(text.contains('نص الفصل التاني'), true);
+    expect(updated.chapters.last.title, 'فصل جديد');
+  });
+
+  test('استيراد نسخة احتياطية بأنواع غلط بيرفض من غير ما يكتب حاجة', () async {
+    // نسخة فيها كتب بأشكال مش كتب — قبل الإصلاح كانت بتكتب نص البيانات
+    // بعدها ترمي TypeError وتسيب المكتبة مكسورة.
+    const bad = '{"settings":{},"books":["مش كتاب",123],"bookmarks":[]}';
+    await expectLater(
+      () => store.importJson(bad),
+      throwsA(isA<BackupFormatException>()),
+    );
+    expect(store.books.length, 0, reason: 'مفيش كتاب اتكتب من نسخة غلط');
+    // ونفس الحكاية مع JSON مش مفهوم أصلًا.
+    await expectLater(
+      () => store.importJson('مش JSON'),
+      throwsA(isA<BackupFormatException>()),
+    );
+    expect(store.books.length, 0);
+  });
+
+  test('استيراد نسخة سليمة بيستورد الكتب والعلامات', () async {
+    final book = await store.addTextBook(
+      title: 'كتاب للنسخ',
+      text: 'نص. ' * 50,
+    );
+    await store.addBookmark(bookId: book.id, page: 1, yFraction: 0.2);
+    final json = store.exportJson();
+    // مخزن جديد بيستورد نفس النسخة.
+    final tmp2 = await Directory.systemTemp.createTemp('qaree-test2-');
+    await Hive.close();
+    final store2 = AppStore();
+    await store2.initForTest(tmp2.path);
+    final (books, marks) = await store2.importJson(json);
+    expect(books, 1);
+    expect(marks, 1);
+    expect(store2.books.length, 1);
+    await Hive.close();
+    await tmp2.delete(recursive: true);
+  });
 }

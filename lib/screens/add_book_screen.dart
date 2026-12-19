@@ -39,6 +39,8 @@ class _AddBookScreenState extends State<AddBookScreen>
   String? _pdfName;
   int? _pdfPages;
   bool _busy = false;
+  // رسالة فشل الحفظ — من غيرها كان الزر بيفضل «بيتم الحفظ…» للأبد.
+  String? _saveError;
   String? _pdfError; // رسالة خطأ واضحة لو الملف مش PDF صالح
   String? _asChapterBookId;
 
@@ -122,6 +124,22 @@ class _AddBookScreenState extends State<AddBookScreen>
   }
 
   Future<void> _save() async {
+    setState(() => _saveError = null);
+    try {
+      await _saveInner();
+    } catch (_) {
+      // التخزين ممكن يرفض الكتابة (مساحة خلصت / حصة المتصفح). لازم
+      // المستخدم يعرف إن الحفظ فشل، والزر يرجع لحالته العادية.
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _saveError =
+            'مقدرناش نحفظ الكتاب. ممكن المساحة على الجهاز تكون خلصت — فضّي شوية مساحة وجرب تاني.';
+      });
+    }
+  }
+
+  Future<void> _saveInner() async {
     if (_tabs.index == 0) {
       if (_pdfBytes == null || _pdfPages == null) return;
       setState(() => _busy = true);
@@ -314,6 +332,17 @@ class _AddBookScreenState extends State<AddBookScreen>
                         fontFamily: 'NotoKufiArabic', color: colors.text),
                   ),
                 ],
+              ],
+              if (_saveError != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _saveError!,
+                  style: const TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    color: Color(0xFFC62828),
+                    fontSize: 13,
+                  ),
+                ),
               ],
               const SizedBox(height: 16),
               ElevatedButton(

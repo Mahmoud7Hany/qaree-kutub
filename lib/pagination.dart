@@ -60,7 +60,11 @@ Pagination paginateText(
       maxLines: maxLines,
     );
     tp.layout(maxWidth: width);
-    return !tp.didExceedMaxLines && tp.height <= height + 1;
+    final ok = !tp.didExceedMaxLines && tp.height <= height + 1;
+    // تحرير الـTextPainter فورًا — من غير كده كل قياس بيسيب موارد
+    // والذاكرة بتتراكم مع كل تقسيم.
+    tp.dispose();
+    return ok;
   }
 
   final pages = <String>[];
@@ -74,10 +78,35 @@ Pagination paginateText(
     if (start >= clean.length) break;
     offsets.add(start);
     final remaining = clean.length - start;
-    // بحث ثنائي: أكبر طول يلائم الصفحة
+    // البحث كان ثنائي على كل الباقي من النص، فكل صفحة كانت بتقيس
+    // مئات المرات على نص طويل — النتيجة تربيعية (٢٣٤٠٠ حرف = ١٢٦١ مللي).
+    // دلوقتي: تقدير أولي لعدد حروف الصفحة، وبعدها نمو أسّي لحد ما يزيد
+    // عن اللي بيسع، وبعدها بحث ثنائي في نافذة صغيرة حواليه — النتيجة
+    // خطية تقريبًا.
+    final guess = (maxLines * 60).clamp(1, remaining);
     var lo = 1;
-    var hi = remaining;
-    var best = 1;
+    var hi = guess;
+    if (fits(start, guess)) {
+      lo = guess;
+      hi = guess;
+      // كبّر بالأسّية لحد ما الصفحة تبقى أكبر من اللي بيسع
+      while (hi < remaining) {
+        final next = (hi * 2).clamp(1, remaining);
+        if (next <= hi) break;
+        if (fits(start, next)) {
+          lo = next;
+          hi = next;
+        } else {
+          hi = next;
+          break;
+        }
+      }
+      if (lo >= remaining) hi = remaining;
+    } else {
+      hi = guess;
+    }
+    if (lo > hi) lo = 1;
+    var best = lo;
     while (lo <= hi) {
       final mid = (lo + hi) ~/ 2;
       if (fits(start, mid)) {
@@ -87,6 +116,7 @@ Pagination paginateText(
         hi = mid - 1;
       }
     }
+    if (best < 1) best = 1;
     var end = start + best;
     // قصّ عند حدود كلمة إن أمكن (لا نقصّ منتصف كلمة)
     if (end < clean.length) {
