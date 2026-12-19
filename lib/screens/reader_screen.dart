@@ -9,6 +9,7 @@
 // • صور صفحات الـPDF: تحميل مضمون مع إعادة محاولة ورسالة لو فشلت (مفيش صفحة رمادي فاضية).
 // • تحديد الـPDF بقى بالكلمة من غير SelectionArea بتاع المتصفح (مفيش بلوك ٥ سطور ولا نص مقلوب).
 // • وضع التركيز: أي ضغطة ترجّع الأشرطة، وأطراف الصفحة بتقلّب في كل الأحوال.
+// • تكبير الـPDF بيرص على أول السطر (يمين في العربي) فمفيش حرف بيتقص.
 // • «علّم هنا» و«العلامات والملاحظات» بقى شكلهم وأسمهم مختلفين، وزر الرجوع له اسم.
 library;
 
@@ -1522,6 +1523,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       : const Center(child: CircularProgressIndicator()))
                   : InteractiveViewer(
                       transformationController: zoomCtrl,
+                      // الرص على اليمين في العربي: لما التكبير يعدي عرض
+                      // الشاشة، أول السطر (يمين) يفضل ظاهر مش يتقص.
+                      alignment: store.isRtl
+                          ? Alignment.topRight
+                          : Alignment.topLeft,
                       minScale: 0.5,
                       maxScale: 4,
                       // البان بإصبع واحد شغال زي ما هو — التحديد

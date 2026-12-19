@@ -1,6 +1,7 @@
 // شيت «شكل الصفحة» — يفتح من القارئ بزر Aa.
 // حجم الخط فوق السطوع (أ صغير/أ كبير + سلايدر + معاينة حية + النسبة)،
 // ثم السطوع، السمة، شكل الصفحة، سرعة التقليب، وتوجلز التركيز والشاشة الصاحية.
+// تعديل (١٩ ديسمبر ٢٠٢٦): شرح «وضع التركيز» بقى «ضغطة على الصفحة» (أي ضغطة بترجّع الأشرطة).
 library;
 
 import 'package:flutter/material.dart';
@@ -269,7 +270,7 @@ class PageShapeSheet extends StatelessWidget {
                   SwitchListTile(
                     title: Text('وضع التركيز', style: _labelStyle(colors)),
                     subtitle: const Text(
-                      'يخفي الأزرار والأشرطة — ضغطة في النص ترجعهم',
+                      'يخفي الأزرار والأشرطة — ضغطة على الصفحة ترجعهم',
                       style: TextStyle(fontFamily: 'NotoKufiArabic'),
                     ),
                     value: store.focusMode,
