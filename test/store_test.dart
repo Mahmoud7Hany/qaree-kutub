@@ -234,4 +234,22 @@ void main() {
     }
     expect(store.books.length, 0);
   });
+
+  test('السطوع: تلقائي يعني منلمسش سطوع النظام، والقيمة بتتطبق لما تتحط', () async {
+    // الافتراضي: مفيش قيمة → -1 (زي سطوع النظام) مش ١٫٠.
+    expect(store.brightness, -1);
+    expect(store.effectiveBrightness(), -1);
+    store.brightness = 0.6;
+    expect(store.effectiveBrightness(), 0.6);
+    store.brightness = -1;
+    expect(store.effectiveBrightness(), -1);
+  });
+
+  test('اتجاه التقليب: من اليمين افتراضيًا وبيتحفظ', () async {
+    expect(store.flipDirection, 'rtl');
+    expect(store.flipFromRight, true);
+    store.flipDirection = 'ltr';
+    expect(store.flipFromRight, false);
+    expect(store.flipDirection, 'ltr');
+  });
 }

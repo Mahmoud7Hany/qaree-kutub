@@ -336,10 +336,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SwitchListTile(
                       title: const Text('اتجاه التقليب عربي (يمين ← شمال)',
                           style: TextStyle(fontFamily: 'NotoKufiArabic')),
-                      value: store.isRtl,
+                      value: store.flipFromRight,
                       activeColor: colors.primary,
                       onChanged: (v) =>
-                          store.direction = v ? 'rtl' : 'ltr',
+                          store.flipDirection = v ? 'rtl' : 'ltr',
                     ),
                   ],
                 ),

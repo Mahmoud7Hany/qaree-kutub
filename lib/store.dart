@@ -80,12 +80,13 @@ class AppStore extends ChangeNotifier {
   double get brightness => _get<double>('brightness', -1);
   set brightness(double v) => _set('brightness', v);
 
-  /// السطوع الفعلي: لو المستخدم حرّك السلايدر نستخدم قيمته، وإلا سطوع
-  /// كامل. (قبل كده كنا نغمّق الصفحة تلقائي حسب الساعة — ٥٥٪ بعد ١٠
-  /// بالليل — فكانت الشاشة تبان غامقة من غير ما هو يختار.)
+  /// السطوع اللي التطبيق يطبّقه فعلًا.
+  /// ‎-1 معناها «زي سطوع النظام» — يعني منلمسش سطوع النظام خالص. قبل كده
+  /// كانت بترجع ١٫٠ (سطوع كامل) فكان التطبيق بيرفع سطوع التليفون لأقصى
+  /// حاجة أول ما يفتح أي كتاب.
   double effectiveBrightness() {
     final b = brightness;
-    return b >= 0 ? b : 1.0;
+    return b >= 0 ? b : -1;
   }
 
   double get fontScale => _get<double>('fontScale', 1.0);
@@ -97,6 +98,12 @@ class AppStore extends ChangeNotifier {
   set flipSpeedMs(int v) => _set('flipSpeedMs', v);
 
   bool get flipAnimationOff => flipSpeedMs <= 0;
+
+  /// اتجاه التقليب: من اليمين (افتراضي — زي الكتاب العربي: سحب من
+  /// اليمين للشمال = الصفحة التالية) أو من الشمال.
+  String get flipDirection => _get<String>('flipDirection', 'rtl');
+  set flipDirection(String v) => _set('flipDirection', v);
+  bool get flipFromRight => flipDirection != 'ltr';
 
   String get direction => _get<String>('direction', 'rtl');
   set direction(String v) => _set('direction', v);

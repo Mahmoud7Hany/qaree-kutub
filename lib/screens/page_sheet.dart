@@ -160,9 +160,9 @@ class PageShapeSheet extends StatelessWidget {
                       const Icon(Icons.brightness_6, size: 20),
                       Expanded(
                         child: Slider(
-                          value: store.brightness < 0
-                              ? store.effectiveBrightness()
-                              : store.brightness,
+                          // في «تلقائي» مفيش قيمة مفروضة — السلايدر
+                          // بيقف على الآخر والنظام هو اللي بيتحكم.
+                          value: store.brightness < 0 ? 1.0 : store.brightness,
                           min: 0.4,
                           max: 1.0,
                           activeColor: colors.primary,
@@ -240,6 +240,31 @@ class PageShapeSheet extends StatelessWidget {
                     }).toList(),
                   ),
                   const SizedBox(height: 16),
+                  // ---- اتجاه التقليب ----
+                  Text('اتجاه التقليب', style: _labelStyle(colors)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ('rtl', 'من اليمين'),
+                      ('ltr', 'من الشمال'),
+                    ].map((e) {
+                      final selected = store.flipDirection == e.$1;
+                      return ChoiceChip(
+                        label: Text(e.$2),
+                        selected: selected,
+                        selectedColor: colors.primary,
+                        labelStyle: TextStyle(
+                          fontFamily: 'NotoKufiArabic',
+                          fontSize: 12,
+                          color: selected ? Colors.white : colors.text,
+                        ),
+                        onSelected: (_) => store.flipDirection = e.$1,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
                   // ---- سرعة التقليب ----
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -297,8 +322,8 @@ class PageShapeSheet extends StatelessWidget {
                             store.isRtl ? 'ltr' : 'rtl',
                         child: Text(
                           store.isRtl
-                              ? 'اتجاه التقليب: يمين ← شمال'
-                              : 'اتجاه التقليب: شمال ← يمين',
+                              ? 'اتجاه النص: عربي'
+                              : 'اتجاه النص: لاتيني',
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             color: colors.primary,

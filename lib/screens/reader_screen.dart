@@ -238,6 +238,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _applyBrightness() async {
     final v = store.effectiveBrightness();
+    // ‎-1 = «زي سطوع النظام»: منلمسش سطوع النظام خالص (قبل كده كنا
+    // بنرفعه ل١٠٠٪ أول ما يفتح الكتاب).
+    if (v < 0) {
+      if (!kIsWeb) {
+        try {
+          await ScreenBrightness().resetApplicationScreenBrightness();
+        } catch (_) {}
+      }
+      if (!_disposed) setState(() => _brightnessOverlay = false);
+      return;
+    }
     if (kIsWeb) {
       setState(() => _brightnessOverlay = true);
       return;
@@ -597,7 +608,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ],
               ),
               // طبقة تعتيم للسطوع (ويب أو عند فشل API النظام)
-              if (_brightnessOverlay && brightness < 1)
+              if (_brightnessOverlay && brightness >= 0 && brightness < 1)
                 Positioned.fill(
                   child: IgnorePointer(
                     child: Container(
@@ -621,7 +632,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   List<Widget> _edgeTapZones() {
-    final nextOnLeft = store.isRtl;
+    // الكتاب العربي: الصفحة التالية من ناحية الشمال (بتقلب من اليمين).
+    final nextOnLeft = store.flipFromRight;
     return [
       Positioned(
         top: 120,
@@ -902,7 +914,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         // الصفحة الساكنة من غير أي Transform خالص: أي مصفوفة في الشجرة
         // (ولو perspective ثابتة) بتخلي تحديد النص ومقابضه يقعوا في مكان تاني.
         if (d.abs() < 0.002) return child;
-        final angle = d * (store.isRtl ? -0.55 : 0.55);
+        final angle = d * (store.flipFromRight ? -0.55 : 0.55);
         return Transform(
           alignment: Alignment.center,
           transform: Matrix4.identity()
@@ -925,7 +937,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           children: [
             PageView.builder(
               controller: _pageCtrl,
-              reverse: store.isRtl,
+              reverse: store.flipFromRight,
               onPageChanged: _onPageChanged,
               itemCount: pag.count,
               itemBuilder: (context, index) => _flipWrapper(
@@ -1630,7 +1642,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final zoom = store.fontScale; // حجم الخط = تكبير للـ PDF
     return PageView.builder(
       controller: _pageCtrl,
-      reverse: store.isRtl,
+      reverse: store.flipFromRight,
       onPageChanged: _onPageChanged,
       itemCount: book.totalPages,
       itemBuilder: (context, index) => _flipWrapper(
