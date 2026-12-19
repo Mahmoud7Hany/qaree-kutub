@@ -107,10 +107,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   PopupMenuItem(
                     value: 'alpha',
                     child: Text(
-                      'أبجدي',
+                      'الاسم',
                       style: TextStyle(
                         fontFamily: 'NotoKufiArabic',
                         fontWeight: store.sortMode == 'alpha'
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'newest',
+                    child: Text(
+                      'الأحدث',
+                      style: TextStyle(
+                        fontFamily: 'NotoKufiArabic',
+                        fontWeight: store.sortMode == 'newest'
                             ? FontWeight.bold
                             : FontWeight.normal,
                       ),
@@ -396,6 +408,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 builder: (_) => BookmarksScreen(
                                     store: store, book: book),
                               ));
+                            } else if (v == 'rename') {
+                              await _renameDialog(context, book);
                             } else if (v == 'delete') {
                               final ok = await showDialog<bool>(
                                 context: context,
@@ -433,6 +447,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             }
                           },
                           itemBuilder: (context) => [
+                            const PopupMenuItem(
+                              value: 'rename',
+                              child: Text('تغيير الاسم',
+                                  style: TextStyle(
+                                      fontFamily: 'NotoKufiArabic')),
+                            ),
                             const PopupMenuItem(
                               value: 'marks',
                               child: Text('العلامات والملاحظات',
@@ -494,6 +514,49 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
       ),
     );
+  }
+
+  /// حوار تغيير اسم الكتاب.
+  Future<void> _renameDialog(BuildContext context, Book book) async {
+    final ctrl = TextEditingController(text: book.title);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تغيير اسم الكتاب',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textDirection: TextDirection.rtl,
+          decoration: const InputDecoration(
+            labelText: 'الاسم الجديد',
+            labelStyle: TextStyle(fontFamily: 'NotoKufiArabic'),
+          ),
+          style: const TextStyle(fontFamily: 'NotoKufiArabic'),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إلغاء',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: const Text('حفظ',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name == null || name.trim().isEmpty) return;
+    final ok = await store.renameBook(book.id, name);
+    if (!ok || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('اتغيّر اسم الكتاب',
+          style: TextStyle(fontFamily: 'NotoKufiArabic')),
+    ));
   }
 
   void _openAdd(BuildContext context, int tab) {

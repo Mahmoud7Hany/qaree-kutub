@@ -26,6 +26,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../scroll_math.dart';
+import '../search_index.dart';
 
 import '../arabic.dart';
 import '../models.dart';
@@ -720,20 +721,231 @@ class _ReaderScreenState extends State<ReaderScreen> {
               tooltip: hasMark ? 'الصفحة معلّمة' : 'علّم الصفحة',
               onPressed: () => _addBookmarkHere(),
             ),
-            IconButton(
+            PopupMenuButton<String>(
               icon: const Icon(Icons.list_alt_rounded),
-              tooltip: 'العلامات والملاحظات',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) =>
-                      BookmarksScreen(store: store, book: book),
+              tooltip: 'أدوات الكتاب',
+              onSelected: (v) {
+                if (v == 'marks') {
+                  Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => BookmarksScreen(store: store, book: book),
+                  ));
+                } else if (v == 'search') {
+                  _openSearch(colors, book);
+                } else if (v == 'chapters') {
+                  _openChapters(colors, book);
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'search',
+                  child: Text('بحث في الكتاب',
+                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
                 ),
-              ),
+                const PopupMenuItem(
+                  value: 'chapters',
+                  child: Text('فهرس الفصول',
+                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                ),
+                const PopupMenuItem(
+                  value: 'marks',
+                  child: Text('العلامات والملاحظات',
+                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  /// فهرس الفصول: قائمة فصول الكتاب، والضغط بينقلك لصفحة الفصل.
+  Future<void> _openChapters(QareeColors colors, Book book) async {
+    final chapters = book.chapters;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colors.card,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: chapters.isEmpty
+            ? Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'مفيش فصول متعرّفة في الكتاب ده.',
+                  style: TextStyle(
+                      fontFamily: 'NotoKufiArabic', color: colors.text),
+                ),
+              )
+            : ListView.builder(
+                itemCount: chapters.length,
+                itemBuilder: (c, i) {
+                  final ch = chapters[i];
+                  return ListTile(
+                    leading: Icon(Icons.menu_book_outlined, color: colors.primary),
+                    title: Text(
+                      ch.title,
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic', color: colors.text),
+                    ),
+                    subtitle: Text(
+                      'صفحة ${arDigits(ch.startPage)}',
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic',
+                          fontSize: 12,
+                          color: colors.muted),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _goToPage(ch.startPage);
+                    },
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
+  /// بحث داخل الكتاب: في الكتب النصية على النص الكامل، وفي PDF على النص
+  /// المستخرَج من الصفحات (لو متاح).
+  Future<void> _openSearch(QareeColors colors, Book book) async {
+    final ctrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: colors.card,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx2, setSheet) {
+          final q = ctrl.text.trim();
+          final rows = <Widget>[];
+          if (q.isNotEmpty) {
+            if (book.kind == 'pdf') {
+              if (_pdfTextKey == null) {
+                rows.add(Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'البحث في PDF محتاج طبقة نص مستخرَجة، ودي متاحة على نسخة الويب بس حاليًا.',
+                    style: TextStyle(
+                        fontFamily: 'NotoKufiArabic', color: colors.muted),
+                  ),
+                ));
+              } else {
+                final norm = q;
+                var found = 0;
+                for (final e in _pdfTextPages.entries) {
+                  final page = e.value;
+                  if (page == null) continue;
+                  final txt = page.items.map((i) => i.text).join(' ');
+                  if (searchInText(txt, norm).isEmpty) continue;
+                  found++;
+                  rows.add(ListTile(
+                    leading: Icon(Icons.picture_as_pdf_outlined,
+                        color: colors.primary),
+                    title: Text('صفحة ${arDigits(e.key)}',
+                        style: TextStyle(
+                            fontFamily: 'NotoKufiArabic', color: colors.text)),
+                    subtitle: Text(txt.length > 90 ? '${txt.substring(0, 90)}…' : txt,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontFamily: 'NotoKufiArabic',
+                            fontSize: 12,
+                            color: colors.muted)),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _goToPage(e.key);
+                    },
+                  ));
+                  if (found >= 40) break;
+                }
+                if (found == 0) {
+                  rows.add(Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text('مفيش نتائج لـ«$q».',
+                        style: TextStyle(
+                            fontFamily: 'NotoKufiArabic',
+                            color: colors.muted)),
+                  ));
+                }
+              }
+            } else {
+              final hits = searchInText(_text, q, maxHits: 40);
+              if (hits.isEmpty) {
+                rows.add(Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text('مفيش نتائج لـ«$q».',
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic', color: colors.muted)),
+                ));
+              }
+              for (final h in hits) {
+                final page = (_pagination?.pageOfOffset(h.offset) ?? 0) + 1;
+                rows.add(ListTile(
+                  leading: Icon(Icons.search, color: colors.primary),
+                  title: Text(
+                    h.snippet,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontFamily: 'NotoNaskhArabic',
+                        fontSize: 15,
+                        color: colors.text),
+                  ),
+                  subtitle: Text('صفحة ${arDigits(page)}',
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic',
+                          fontSize: 12,
+                          color: colors.muted)),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _goToPage(page);
+                  },
+                ));
+              }
+            }
+          }
+          return Padding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.7,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: TextField(
+                      controller: ctrl,
+                      autofocus: true,
+                      textDirection: TextDirection.rtl,
+                      style: const TextStyle(fontFamily: 'NotoKufiArabic'),
+                      decoration: const InputDecoration(
+                        hintText: 'دوّر على كلمة في الكتاب',
+                        hintStyle: TextStyle(fontFamily: 'NotoKufiArabic'),
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (_) => setSheet(() {}),
+                    ),
+                  ),
+                  Expanded(
+                    child: rows.isEmpty
+                        ? Center(
+                            child: Text(
+                              'اكتب كلمة وهتلاقي مكانها في الكتاب.',
+                              style: TextStyle(
+                                  fontFamily: 'NotoKufiArabic',
+                                  color: colors.muted),
+                            ),
+                          )
+                        : ListView(children: rows),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
   }
 
   Widget _bottomBar(QareeColors colors, Book book, int pageNo, int total,

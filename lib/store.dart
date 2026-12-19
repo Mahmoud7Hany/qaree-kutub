@@ -157,6 +157,9 @@ class AppStore extends ChangeNotifier {
         .toList();
     if (sortMode == 'alpha') {
       list.sort((a, b) => a.title.compareTo(b.title));
+    } else if (sortMode == 'newest') {
+      // الأحدث إضافةً للمكتبة (تاريخ الإنشاء) مش آخر قراءة.
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } else {
       list.sort((a, b) => b.lastOpenedAt.compareTo(a.lastOpenedAt));
     }
@@ -340,6 +343,21 @@ class AppStore extends ChangeNotifier {
       author: 'كتاب تجريبي',
     );
     return book;
+  }
+
+  /// تغيير اسم الكتاب — العنوان بس، من غير أي مساس بالنص أو الصفحات
+  /// أو العلامات. الاسم الفاضي بيرجع false من غير ما يغيّر حاجة.
+  Future<bool> renameBook(String id, String newTitle) async {
+    final title = newTitle.trim();
+    if (title.isEmpty) return false;
+    final m = _books.get(id);
+    if (m == null) return false;
+    final map = Map<String, dynamic>.from(m as Map);
+    if (map['title'] == title) return true;
+    map['title'] = title;
+    await _books.put(id, map);
+    notifyListeners();
+    return true;
   }
 
   Future<void> deleteBook(String id) async {

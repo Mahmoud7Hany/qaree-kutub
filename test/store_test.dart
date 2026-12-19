@@ -252,4 +252,28 @@ void main() {
     expect(store.flipFromRight, false);
     expect(store.flipDirection, 'ltr');
   });
+
+  test('تغيير اسم الكتاب بيحفظ الاسم وبيسيب النص والعلامات', () async {
+    final b = await store.addTextBook(title: 'قديم', text: 'نص الكتاب ' * 50);
+    expect(await store.renameBook(b.id, '  جديد  '), true);
+    expect(store.bookById(b.id)!.title, 'جديد');
+    expect(store.textOf(b.id), 'نص الكتاب ' * 50);
+    // اسم فاضي مابيغيّرش حاجة
+    expect(await store.renameBook(b.id, '   '), false);
+    expect(store.bookById(b.id)!.title, 'جديد');
+    expect(await store.renameBook('مش-موجود', 'x'), false);
+  });
+
+  test('ترتيب المكتبة: آخر قراءة / الاسم / الأحدث', () async {
+    final a = await store.addTextBook(title: 'ب', text: 'أ' * 30);
+    await Future<void>.delayed(const Duration(milliseconds: 8));
+    final b = await store.addTextBook(title: 'أ', text: 'ب' * 30);
+    await store.saveProgress(a.id, page: 1);
+    store.sortMode = 'recent';
+    expect(store.books.first.id, a.id);
+    store.sortMode = 'alpha';
+    expect(store.books.first.title, 'أ');
+    store.sortMode = 'newest';
+    expect(store.books.first.id, b.id);
+  });
 }
