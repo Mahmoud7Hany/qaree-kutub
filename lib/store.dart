@@ -29,7 +29,14 @@ class AppStore extends ChangeNotifier {
   late Box _settings;
   late Box _stats;
   late Box _thumbs;
+  // سجل تقدّم القراءة لوحده: بيسمح بكتابة الصفحة/الموضع بس مع كل تقليب
+  // بدل ما نكتب سجل الكتاب كامل (وفيه نص الكتاب كله) في كل مرة.
+  late Box _progress;
   bool _ready = false;
+
+  /// أقصى حجم مقبول لملف النسخة الاحتياطية. أكبر من كده بنرفض برسالة
+  /// واضحة بدل ما التطبيق يعلّق وهو بيفك ملف ضخم.
+  static const int maxBackupBytes = 20 * 1024 * 1024;
   bool get ready => _ready;
 
   Future<void> init() async {
@@ -50,6 +57,7 @@ class AppStore extends ChangeNotifier {
     _settings = await Hive.openBox('settings');
     _stats = await Hive.openBox('stats');
     _thumbs = await Hive.openBox('thumbs');
+    _progress = await Hive.openBox('progress');
     _ready = true;
     notifyListeners();
   }
@@ -111,9 +119,34 @@ class AppStore extends ChangeNotifier {
   set dailyGoalMinutes(int v) => _set('dailyGoalMinutes', v.clamp(5, 240));
 
   // ---------------- الكتب ----------------
+  /// سجل الكتاب مع دمج تقدّم القراءة المحفوظ في صندوق progress.
+  Map<String, dynamic> _mergedMap(String id, Map raw) {
+    final map = Map<String, dynamic>.from(raw);
+    final p = _progress.get(id);
+    if (p is Map) {
+      for (final k in const [
+        'currentPage',
+        'scrollFraction',
+        'charOffset',
+        'lastOpenedAt',
+      ]) {
+        if (p.containsKey(k)) map[k] = p[k];
+      }
+    }
+    return map;
+  }
+
+  /// للاختبارات: سجل الكتاب الخام زي ما هو مخزّن (من غير دمج التقدّم).
+  @visibleForTesting
+  Map<String, dynamic>? rawBookMap(String id) {
+    final m = _books.get(id);
+    return m == null ? null : Map<String, dynamic>.from(m as Map);
+  }
+
   List<Book> get books {
     final list = _books.values
-        .map((e) => Book.fromMap(Map<String, dynamic>.from(e as Map)))
+        .map((e) => Book.fromMap(_mergedMap(
+            (e as Map)['id'] as String? ?? '', e)))
         .toList();
     if (sortMode == 'alpha') {
       list.sort((a, b) => a.title.compareTo(b.title));
@@ -134,7 +167,7 @@ class AppStore extends ChangeNotifier {
   Book? bookById(String id) {
     final m = _books.get(id);
     if (m == null) return null;
-    return Book.fromMap(Map<String, dynamic>.from(m as Map));
+    return Book.fromMap(_mergedMap(id, m as Map));
   }
 
   String? textOf(String bookId) {
@@ -161,6 +194,16 @@ class AppStore extends ChangeNotifier {
     return Uint8List.fromList(src);
   }
 
+  /// بايتات PDF من غير نسخة — للمقارنة بس. النسخ الكامل بيتم في
+  /// [pdfBytesOf] عند الاستخدام لأن pdf.js بيفصل البافر.
+  Uint8List? _rawPdfBytes(String bookId) {
+    final v = _pdfs.get(bookId);
+    if (v is Uint8List) return v;
+    if (v is List<int>) return Uint8List.fromList(v);
+    if (v is List) return Uint8List.fromList(v.cast<int>());
+    return null;
+  }
+
   Uint8List? thumbOf(String bookId) {
     final v = _thumbs.get(bookId);
     return v is Uint8List ? v : null;
@@ -178,7 +221,8 @@ class AppStore extends ChangeNotifier {
   Book? findBookWithSameContent({String? text, Uint8List? bytes}) {
     for (final b in books) {
       if (bytes != null && b.kind == 'pdf') {
-        final other = pdfBytesOf(b.id);
+        // مقارنة بدون نسخ بايتات كل الكتب (كانت بتنسخ مكتبة كاملة لكل إضافة).
+        final other = _rawPdfBytes(b.id);
         if (other != null &&
             other.length == bytes.length &&
             _sameBytes(other, bytes)) {
@@ -293,6 +337,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> deleteBook(String id) async {
     await _books.delete(id);
+    await _progress.delete(id);
     await _pdfs.delete(id);
     await _thumbs.delete(id);
     final keys = _bookmarks.keys
@@ -314,19 +359,25 @@ class AppStore extends ChangeNotifier {
   }) async {
     final m = _books.get(bookId);
     if (m == null) return;
-    final map = Map<String, dynamic>.from(m as Map);
-    map['currentPage'] = page;
-    map['scrollFraction'] = scrollFraction.clamp(0.0, 1.0);
     // ٠ موضع صالح (بداية الكتاب). الشرط القديم كان بيخلي القارئ يفتح
     // على موضع أقدم متسجل لو خرج من صفحة ١.
-    map['charOffset'] = charOffset;
+    await _progress.put(bookId, <String, dynamic>{
+      'currentPage': page,
+      'scrollFraction': scrollFraction.clamp(0.0, 1.0),
+      'charOffset': charOffset,
+      'lastOpenedAt': DateTime.now().millisecondsSinceEpoch,
+    });
     // عدد الصفحات ما ينزلش لصفر/واحد بسبب قيمة قديمة جاية من واجهة لسه
-    // ما اكملتش التقسيم: بنكتبه بس لو رقم صالح.
+    // ما اكملتش التقسيم: بنكتبه في سجل الكتاب بس لو رقم صالح واتغير
+    // فعلًا — مش مع كل تقليب.
     if (totalPages != null && totalPages > 0) {
-      map['totalPages'] = totalPages;
+      final cur = (m as Map)['totalPages'];
+      if (cur != totalPages) {
+        final map = Map<String, dynamic>.from(m);
+        map['totalPages'] = totalPages;
+        await _books.put(bookId, map);
+      }
     }
-    map['lastOpenedAt'] = DateTime.now().millisecondsSinceEpoch;
-    await _books.put(bookId, map);
     notifyListeners();
   }
 
@@ -487,6 +538,10 @@ class AppStore extends ChangeNotifier {
   /// التحقق كله بيحصل الأول قبل أي كتابة: النسخة اللي أنواعها غلط كانت
   /// بتكتب نص البيانات وبعدها ترمي TypeError، فتسيب المكتبة نص مكسور.
   Future<(int books, int bookmarks)> importJson(String jsonText) async {
+    if (jsonText.length > maxBackupBytes) {
+      throw const BackupFormatException(
+          'النسخة أكبر من الحد المسموح (٢٠ ميجا) — قسّمها أو استورد كتب أقل.');
+    }
     dynamic decoded;
     try {
       decoded = jsonDecode(jsonText);

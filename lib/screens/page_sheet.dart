@@ -126,7 +126,7 @@ class PageShapeSheet extends StatelessWidget {
                           ],
                         ),
                         Text(
-                          'للنص: يغيّر الحجم ويعيد تقسيم الصفحات · للـ PDF: يغيّر التكبير',
+                          'للنص: يغيّر الحجم ويعيد تقسيم الصفحات · للـ PDF: الصفحة بتفضل كاملة',
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             fontSize: 11,

@@ -177,6 +177,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (res == null || res.files.isEmpty || res.files.first.bytes == null) {
       return;
     }
+    final raw = res.files.first.bytes!;
+    if (raw.length > AppStore.maxBackupBytes) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'ملف النسخة أكبر من الحد المسموح (٢٠ ميجا) — قسّمه أو استورد كتب أقل.',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
     try {
       final (books, marks) = await store.importJson(
         utf8.decode(res.files.first.bytes!),

@@ -1,5 +1,6 @@
 // اختبارات المخزن: كتب نصية، حفظ مكان دقيق، علامات وفلاتر، إحصائيات، نسخ احتياطي.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -173,5 +174,43 @@ void main() {
     expect(store2.books.length, 1);
     await Hive.close();
     await tmp2.delete(recursive: true);
+  });
+
+  test('حفظ التقدّم بيكتب سجل صغير بس — مش سجل الكتاب كامل', () async {
+    final book = await store.addTextBook(
+        title: 'كتاب', text: 'نص الكتاب كامل ' * 200);
+    final before = store.rawBookMap(book.id)!;
+    await store.saveProgress(book.id, page: 5, totalPages: 20);
+    // سجل الكتاب الخام مااتغيّرش في رقم الصفحة — يعني الحفظ مش بيعيد
+    // كتابة سجل الكتاب كامل (اللي فيه النص كله) مع كل تقليب.
+    final after = store.rawBookMap(book.id)!;
+    expect(after['currentPage'], before['currentPage']);
+    expect(after['lastOpenedAt'], before['lastOpenedAt']);
+    // لكن القارئ بيشوف الصفحة الجديدة (دمج سجل التقدّم).
+    expect(store.bookById(book.id)!.currentPage, 5);
+    expect(store.textOf(book.id), 'نص الكتاب كامل ' * 200);
+  });
+
+  test('نسخة احتياطية أكبر من الحد بترفض برسالة واضحة', () async {
+    final big = 'x' * (AppStore.maxBackupBytes + 1);
+    Object? err;
+    try {
+      await store.importJson(big);
+    } catch (e) {
+      err = e;
+    }
+    expect(err, isA<BackupFormatException>());
+    expect(err.toString().contains('٢٠ ميجا'), true);
+    expect(store.books.length, 0);
+  });
+
+  test('إضافة نفس PDF مرتين مابتضيفش نسخة تانية', () async {
+    final bytes = Uint8List.fromList(List<int>.generate(4096, (i) => i % 251));
+    final a = await store.addPdfBook(
+        title: 'ملف', bytes: bytes, totalPages: 3);
+    final b = await store.addPdfBook(
+        title: 'ملف تاني', bytes: bytes, totalPages: 3);
+    expect(b.id, a.id);
+    expect(store.books.length, 1);
   });
 }

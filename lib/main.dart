@@ -64,6 +64,10 @@ class QareeBoot extends StatefulWidget {
 
 class _QareeBootState extends State<QareeBoot> {
   AppStore? _store;
+  // فشل فتح المخزن كان بيسيب التطبيق على سبينر أبدي — بقى فيه رسالة
+  // واضحة وزرار إعادة محاولة.
+  bool _failed = false;
+  bool _booting = false;
 
   @override
   void initState() {
@@ -72,14 +76,21 @@ class _QareeBootState extends State<QareeBoot> {
   }
 
   Future<void> _boot() async {
+    if (_booting) return;
+    _booting = true;
+    if (mounted && _failed) setState(() => _failed = false);
     // الخطوط في الخلفية — أول رسم ما يستناهاش.
     unawaited(_loadWebFonts());
     final store = AppStore();
     try {
       await store.init();
     } catch (_) {
-      // لو فشل فتح المخزن لأي سبب، نكمل بالشاشة الفاضية بدل ما نعلّق.
+      // فشل فتح المخزن: رسالة وزرار إعادة محاولة بدل سبينر أبدي.
+      _booting = false;
+      if (mounted) setState(() => _failed = true);
+      return;
     }
+    _booting = false;
     if (!mounted) return;
     setState(() => _store = store);
   }
@@ -87,8 +98,55 @@ class _QareeBootState extends State<QareeBoot> {
   @override
   Widget build(BuildContext context) {
     final store = _store;
-    if (store == null) return const _BootSplash();
+    if (store == null) {
+      if (_failed) return _BootFailed(onRetry: _boot);
+      return const _BootSplash();
+    }
     return MyApp(store: store);
+  }
+}
+
+/// فشل فتح المخزن: رسالة واضحة وزرار إعادة محاولة.
+class _BootFailed extends StatelessWidget {
+  const _BootFailed({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sd_card_alert_outlined, size: 44),
+              const SizedBox(height: 12),
+              const Text(
+                'تعذّر فتح مكتبتك',
+                style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'حصلت مشكلة في التخزين على الجهاز. جرّب تاني.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontFamily: 'NotoKufiArabic', fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('إعادة المحاولة',
+                    style: TextStyle(fontFamily: 'NotoKufiArabic')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
