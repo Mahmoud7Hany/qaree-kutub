@@ -47,3 +47,8 @@ app.*.map.json
 # (قيد "النص فقط" كان خاصاً بطريقة الـ snapshot/API ولا ينطبق هنا.)
 # tool/fetch_assets.sh يبقى مرجعاً لإعادة توليدها من SVG وروابط Google Fonts
 # عند الحاجة، لكنه ليس بديلاً عن دفع الأصول نفسها.
+
+# توقيع الـAPK — مش بيتحفظ في الريبو
+android/key.properties
+*.jks
+*.keystore

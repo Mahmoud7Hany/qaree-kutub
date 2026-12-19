@@ -12,6 +12,7 @@
 // • تكبير الـPDF بيرص على أول السطر (يمين في العربي) فمفيش حرف بيتقص.
 // • ضغطة وضع التركيز بترجّع/تخفي الأشرطة مرة واحدة، والأشرطة بتتشال بـOffstage فالشاشة مش بتبقى رمادي.
 // • إعادة فتح كتاب PDF من المكتبة بتشتغل (pdf.js بيفصل البافر فبنديله نسخة كل مرة).
+// • صفحة الـPDF بتتوسّط رأسيًا وبتاخد نسبة طولها الحقيقي، وبتتعتّم في الوضع الليلي.
 // • «علّم هنا» و«العلامات والملاحظات» بقى شكلهم وأسمهم مختلفين، وزر الرجوع له اسم.
 library;
 
@@ -49,6 +50,10 @@ class ReaderScreen extends StatefulWidget {
   State<ReaderScreen> createState() => _ReaderScreenState();
 }
 
+/// تعتيم صفحة الـPDF في الوضع الليلي. ٠٫٧٥ بيسيب الورقة رمادي فاتح
+/// (تباين النص مع الورقة فوق ٧:١) بدل ما تفضل بيضة ساطعة.
+const double _kPdfNightOpacity = 0.75;
+
 class _ReaderScreenState extends State<ReaderScreen> {
   AppStore get store => widget.store;
 
@@ -78,6 +83,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   int _pdfWordEnd = -1;
   Offset _pdfDragPos = Offset.zero;
   final Map<int, Uint8List> _imgCache = {};
+  // نِسَب صفحات الـPDF (عرض/طول) — بنستخدمها في توسيط الصفحة.
+  final Map<int, double> _pageAspect = {};
   final Set<int> _rendering = {};
   final Set<int> _imgFailed = {};
   // سطور وكلمات كل صفحة PDF (تجميع حروف pdf.js)
@@ -1391,6 +1398,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _rendering.add(page);
     try {
       final p = await _pdfDoc!.getPage(page);
+      if (p.width > 0 && p.height > 0) {
+        _pageAspect[page] = p.width / p.height;
+      }
       final w = 1080.0;
       final img = await p.render(
         width: w,
@@ -1543,18 +1553,42 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       // البان بإصبع واحد شغال زي ما هو — التحديد
                       // بيبدأ بضغطة طويلة مش بسحب عادي.
 
-                      child: Stack(
+                      // الصفحة بتتوسّط رأسيًا وبتاخد نسبة طولها الحقيقية،
+                      // فمفيش فراغ كبير تحتها. طبقة النص جوه نفس الصندوق
+                      // فالتحديد بيفضل في مكانه.
+                      child: Center(
+                        child: AspectRatio(
+                          aspectRatio: _pageAspect[pageNo] ??
+                              (cached == null ? 0.75 : 0.75),
+                          child: Stack(
                         children: [
-                          Image.memory(
-                            cached,
-                            fit: store.fitMode == 'page'
-                                ? BoxFit.contain
-                                : BoxFit.fitWidth,
-                            width: double.infinity,
-                          ),
+                          // في الوضع الليلي بنعتّم الصفحة (شفافية فوق خلفية
+                          // غامقة) عشان الورقة البيضة ما تبقاش ساطعة —
+                          // النسبة متظبطة بحيث النص يفضل مقروء.
+                          if (store.themeKey == 'night')
+                            Opacity(
+                              opacity: _kPdfNightOpacity,
+                              child: Image.memory(
+                                cached,
+                                fit: store.fitMode == 'page'
+                                    ? BoxFit.contain
+                                    : BoxFit.fitWidth,
+                                width: double.infinity,
+                              ),
+                            )
+                          else
+                            Image.memory(
+                              cached,
+                              fit: store.fitMode == 'page'
+                                  ? BoxFit.contain
+                                  : BoxFit.fitWidth,
+                              width: double.infinity,
+                            ),
                           // تحديد الكلمات من إحداثيات pdf.js فوق الصورة.
                           Positioned.fill(child: _pdfTextLayer(pageNo)),
                         ],
+                          ),
+                        ),
                       ),
                     ),
             ),
