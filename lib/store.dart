@@ -287,6 +287,7 @@ class AppStore extends ChangeNotifier {
     String author = 'كتاب نصي',
     String? existingBookId,
     String? chapterTitle,
+    List<Chapter>? chapters,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (existingBookId != null) {
@@ -330,6 +331,10 @@ class AppStore extends ChangeNotifier {
       colorSeed: Random().nextInt(1 << 30),
     );
     final map = book.toMap()..['text'] = text;
+    // فصول جاهزة (من EPUB مثلًا): بتتحفظ مع الكتاب بدل ما تتعرّف من النص.
+    if (chapters != null && chapters.isNotEmpty) {
+      map['chapters'] = chapters.map((c) => c.toMap()).toList(growable: false);
+    }
     await _books.put(book.id, map);
     notifyListeners();
     return book;

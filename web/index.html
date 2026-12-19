@@ -205,6 +205,21 @@
     // إعادة ضبط التطبيق: نمسح كل تخزين المتصفح (IndexedDB بتاع الكتب
     // والعلامات والإعدادات + localStorage + الكاش) ونلغي الـservice worker
     // وبعدها reload من الشبكة، فيبدأ التطبيق من الأول خالص.
+    // تنزيل ملف نصي (تصدير العلامات والملاحظات) من غير سيرفر.
+    window.__qareeDownloadText = function (name, text) {
+      try {
+        var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+          try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {}
+        }, 4000);
+        return true;
+      } catch (e) { return false; }
+    };
     window.__qareeHardReset = function () {
       var jobs = [];
       try {

@@ -16,6 +16,7 @@ import 'package:pdfx/pdfx.dart';
 import '../arabic.dart';
 import '../models.dart';
 import '../pagination.dart';
+import '../epub_import.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'reader_screen.dart';
@@ -39,6 +40,9 @@ class _AddBookScreenState extends State<AddBookScreen>
   String? _pdfName;
   int? _pdfPages;
   bool _busy = false;
+  // فصول/مؤلف EPUB لو المستخدم استورد ملف EPUB.
+  List<Chapter>? _epubChapters;
+  String? _epubAuthor;
   // رسالة فشل الحفظ — من غيرها كان الزر بيفضل «بيتم الحفظ…» للأبد.
   String? _saveError;
   String? _pdfError; // رسالة خطأ واضحة لو الملف مش PDF صالح
@@ -67,7 +71,7 @@ class _AddBookScreenState extends State<AddBookScreen>
   Future<void> _pickPdf() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['pdf'],
+      allowedExtensions: ['pdf', 'epub'],
       withData: true,
     );
     if (res == null || res.files.isEmpty) return;
@@ -77,6 +81,39 @@ class _AddBookScreenState extends State<AddBookScreen>
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('تعذّرت قراءة الملف',
               style: TextStyle(fontFamily: 'NotoKufiArabic'))));
+      return;
+    }
+    // EPUB: بنفكّه ونحوّل نصه لكتاب نصي بفصوله، وبعدها الشاشة بتحوّل
+    // لتاب «كتاب من نص» عشان المستخدم يراجعه ويحفظه.
+    if (file.name.toLowerCase().endsWith('.epub')) {
+      setState(() {
+        _busy = true;
+        _pdfError = null;
+      });
+      try {
+        final eb = parseEpub(file.bytes!);
+        if (!mounted) return;
+        setState(() {
+          _epubChapters = eb.chapters;
+          _epubAuthor = eb.author;
+          _textCtrl.text = eb.text;
+          if (_titleCtrl.text.trim().isEmpty) _titleCtrl.text = eb.title;
+          _tabs.index = 1;
+          _busy = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'اتقرأ الكتاب: ${arDigits(eb.chapters.length)} فصل — راجعه واضغط حفظ',
+              style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+        ));
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تعذّر قراءة EPUB: $e',
+              style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+        ));
+      }
       return;
     }
     setState(() {
@@ -179,6 +216,8 @@ class _AddBookScreenState extends State<AddBookScreen>
       final book = await store.addTextBook(
         title: _titleCtrl.text,
         text: text,
+        author: _epubAuthor ?? 'كتاب نصي',
+        chapters: _asChapterBookId == null ? _epubChapters : null,
         existingBookId: _asChapterBookId,
         chapterTitle: _chapterCtrl.text.trim().isEmpty
             ? null

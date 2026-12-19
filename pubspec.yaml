@@ -36,6 +36,9 @@ dependencies:
   wakelock_plus: 1.3.3
   # سطوع الشاشة (أندرويد) — مع طبقة تعتيم كبديل على الويب
   screen_brightness: ^2.1.0
+  archive: ^4.7.1
+  xml: ^6.5.0
+  html: ^0.15.6
 
 # تثبيتات إمبلمنتيشن أندرويد (متوافقة مع قالب Flutter 3.24):
 # screen_brightness_android ‏>= 2.1.5 يستخدم Kotlin DSL ‏(compilerOptions)

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:qaree_kutub/models.dart';
 import 'package:qaree_kutub/store.dart';
 
 void main() {
@@ -275,5 +276,22 @@ void main() {
     expect(store.books.first.title, 'أ');
     store.sortMode = 'newest';
     expect(store.books.first.id, b.id);
+  });
+
+  test('إضافة كتاب نصي بفصول جاهزة (EPUB) بتحفظ الفصول', () async {
+    final b = await store.addTextBook(
+      title: 'كتاب فصول',
+      text: 'الفصل الأول\nنص\n\nالفصل الثاني\nنص تاني',
+      author: 'مؤلف',
+      chapters: const [
+        Chapter(title: 'الفصل الأول', startPage: 1, charOffset: 0),
+        Chapter(title: 'الفصل الثاني', startPage: 1, charOffset: 13),
+      ],
+    );
+    final saved = store.bookById(b.id)!;
+    expect(saved.chapters.length, 2);
+    expect(saved.chapters[1].title, 'الفصل الثاني');
+    expect(saved.chapters[1].charOffset, 13);
+    expect(saved.author, 'مؤلف');
   });
 }

@@ -3,9 +3,16 @@
 // (رقم الصفحة، الجملة معلّمة، الملاحظة، الوقت والفصل) — الضغط يقفز لمكانها.
 library;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../arabic.dart';
+import '../export_notes.dart';
+import '../save_text.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -26,6 +33,55 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
   _Filter _filter = _Filter.all;
 
   /// تأكيد قبل الحذف — «حذف» أحمر و«إلغاء» عادي، زي حذف الكتاب.
+  /// تصدير العلامات والملاحظات كملف نصي عربي (.txt).
+  Future<void> _exportNotes(List<BookmarkItem> marks) async {
+    if (marks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('مفيش علامات أو ملاحظات تتصدّر',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
+    final text = buildNotesText(
+      bookTitle: widget.book.title,
+      author: widget.book.author,
+      marks: marks,
+    );
+    final safe = widget.book.title
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+        .trim();
+    final fileName = 'ملاحظات-$safe.txt';
+    if (kIsWeb) {
+      final ok = downloadTextFile(fileName, text);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok ? 'اتنزّل ملف الملاحظات' : 'تعذّر تنزيل الملف',
+            style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'حفظ ملف العلامات والملاحظات',
+        fileName: fileName,
+        bytes: Uint8List.fromList(utf8.encode(text)),
+        type: FileType.custom,
+        allowedExtensions: ['txt'],
+      );
+      if (!mounted || path == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('اتحفظت الملاحظات في: $path',
+            style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تعذّر حفظ الملف: $e',
+            style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+    }
+  }
+
   Future<void> _confirmDelete(BookmarkItem mark) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -82,6 +138,13 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                 style: TextStyle(
                     fontFamily: 'NotoKufiArabic',
                     fontWeight: FontWeight.bold)),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.file_download_outlined),
+                tooltip: 'تصدير العلامات والملاحظات',
+                onPressed: () => _exportNotes(all),
+              ),
+            ],
           ),
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

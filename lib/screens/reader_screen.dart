@@ -1067,18 +1067,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_page > pag.count) _page = pag.count;
     // تحديث عدد الصفحات والفصول (عناوين «الفصل ...» في بداية سطور)
     final chapters = <Chapter>[];
-    final lines = _text.split('\n');
-    var offset = 0;
-    for (final line in lines) {
-      final t = line.trim();
-      if (t.startsWith('الفصل') || t.startsWith('الفصل ')) {
+    final existing = _book?.chapters ?? const <Chapter>[];
+    if (existing.isNotEmpty) {
+      // فصول جاهزة (EPUB مثلًا): بنحدّث رقم الصفحة من موضع الحرف بس،
+      // بدل ما نمسحها ونستنتج فصول من النص.
+      for (final c in existing) {
         chapters.add(Chapter(
-          title: t,
-          startPage: pag.pageOfOffset(offset) + 1,
-          charOffset: offset,
+          title: c.title,
+          startPage: pag.pageOfOffset(c.charOffset) + 1,
+          charOffset: c.charOffset,
         ));
       }
-      offset += line.length + 1;
+    } else {
+      final lines = _text.split('\n');
+      var offset = 0;
+      for (final line in lines) {
+        final t = line.trim();
+        if (t.startsWith('الفصل') || t.startsWith('الفصل ')) {
+          chapters.add(Chapter(
+            title: t,
+            startPage: pag.pageOfOffset(offset) + 1,
+            charOffset: offset,
+          ));
+        }
+        offset += line.length + 1;
+      }
     }
     if (pag.count != _book?.totalPages) {
       // خارج الـ build — وإلا يرمي «setState during build».
