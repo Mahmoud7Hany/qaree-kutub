@@ -10,6 +10,7 @@
 // • تحديد الـPDF بقى بالكلمة من غير SelectionArea بتاع المتصفح (مفيش بلوك ٥ سطور ولا نص مقلوب).
 // • وضع التركيز: أي ضغطة ترجّع الأشرطة، وأطراف الصفحة بتقلّب في كل الأحوال.
 // • تكبير الـPDF بيرص على أول السطر (يمين في العربي) فمفيش حرف بيتقص.
+// • ضغطة وضع التركيز بترجّع/تخفي الأشرطة مرة واحدة، والأشرطة بتتشال بـOffstage فالشاشة مش بتبقى رمادي.
 // • «علّم هنا» و«العلامات والملاحظات» بقى شكلهم وأسمهم مختلفين، وزر الرجوع له اسم.
 library;
 
@@ -502,17 +503,26 @@ class _ReaderScreenState extends State<ReaderScreen> {
           body: Stack(
             key: _readerRootKey,
             children: [
+              // الأشرطة بتتشال بـOffstage مش بـif: لو عدد أبناء الـColumn
+              // اتغير، الـExpanded بيتعاد بناؤه من أول وجديد وبيبقى فيه
+              // PageView جديد ماسك نفس الكنترولر جنب القديم، وساعتها
+              // _pageCtrl.position بيرمي «Bad state: Too many elements»
+              // والشاشة كلها بتبقى رمادي (عيب وضع التركيز).
               Column(
                 children: [
-                  if (_chromeVisible)
-                    _topBar(colors, book, pageNo, total),
+                  Offstage(
+                    offstage: !_chromeVisible,
+                    child: _topBar(colors, book, pageNo, total),
+                  ),
                   Expanded(
                     child: isScrollMode
                         ? _buildContinuous(colors, book)
                         : _buildPaged(colors, book),
                   ),
-                  if (_chromeVisible)
-                    _bottomBar(colors, book, pageNo, total, progress),
+                  Offstage(
+                    offstage: !_chromeVisible,
+                    child: _bottomBar(colors, book, pageNo, total, progress),
+                  ),
                 ],
               ),
               // طبقة تعتيم للسطوع (ويب أو عند فشل API النظام)
@@ -811,8 +821,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       builder: (context, _) {
         double delta = 0;
         if (_pageCtrl.hasClients &&
+            _pageCtrl.positions.length == 1 &&
             _pageCtrl.position.hasContentDimensions) {
-          delta = _pageCtrl.page! - index;
+          delta = (_pageCtrl.page ?? 0) - index;
         } else {
           delta = (_page - 1) - index.toDouble();
         }
@@ -1470,12 +1481,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final zoomCtrl = TransformationController(
         Matrix4.diagonal3Values(zoom, zoom, 1));
     return Builder(
+      // ملاحظة: الضغطة العادية مش هنا — الـListener تحت بياخدها، ولو
+      // سيبنا onTap هنا كمان الضغطة كانت بتتقلب مرتين فمفيش حاجة بتتغير.
       builder: (pageCtx) => GestureDetector(
-      onTap: () {
-        if (store.focusMode) {
-          setState(() => _chromeVisible = !_chromeVisible);
-        }
-      },
       onLongPressStart: (d) {
         // على صفحة فيها نص: الضغطة الطويلة تختار السطر اللي تحت الإصبع
         // (التحديد بالسحب بالفأرة بيشتغل كمان، وده للموبايل).
