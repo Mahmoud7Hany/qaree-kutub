@@ -2,6 +2,8 @@
 // صناديق: books (خرائط الكتب) / pdfs (بايتات PDF) / bookmarks / settings / stats / thumbs
 // لا سيرفر ولا حساب ولا Firebase.
 //
+// ٠) pdfBytesOf بيقبل List<int> كمان مش Uint8List بس — كان بيخلّي إعادة
+//    فتح كتاب PDF من المكتبة على الويب يطلع «تعذّر فتح ملف PDF».
 // تعديل (١٩ ديسمبر ٢٠٢٦):
 // ١) عدد الصفحات في saveProgress مش بيتمسح برقم قديم (كان بيرجّع الكتب
 //    النصية لـ «صفحة ١ من ١» ويضيّع مكان القراءة).
@@ -143,7 +145,20 @@ class AppStore extends ChangeNotifier {
 
   Uint8List? pdfBytesOf(String bookId) {
     final v = _pdfs.get(bookId);
-    return v is Uint8List ? v : null;
+    Uint8List? src;
+    if (v is Uint8List) {
+      src = v;
+    } else if (v is List<int>) {
+      // على الويب القيمة بترجع أحيانًا List<int> مش Uint8List.
+      src = Uint8List.fromList(v);
+    } else if (v is List) {
+      src = Uint8List.fromList(v.cast<int>());
+    }
+    if (src == null || src.isEmpty) return null;
+    // لازم نسخة جديدة كل مرة: pdf.js بياخد الـArrayBuffer لنفسه (transfer)
+    // فبيفصل البافر الأصلي، ولو رجّعنا نفس البافر تاني يبقى detached
+    // وطولها صفر — وده كان سبب «تعذّر فتح ملف PDF» عند إعادة فتح الكتاب.
+    return Uint8List.fromList(src);
   }
 
   Uint8List? thumbOf(String bookId) {

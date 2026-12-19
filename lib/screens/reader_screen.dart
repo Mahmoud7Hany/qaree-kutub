@@ -11,6 +11,7 @@
 // • وضع التركيز: أي ضغطة ترجّع الأشرطة، وأطراف الصفحة بتقلّب في كل الأحوال.
 // • تكبير الـPDF بيرص على أول السطر (يمين في العربي) فمفيش حرف بيتقص.
 // • ضغطة وضع التركيز بترجّع/تخفي الأشرطة مرة واحدة، والأشرطة بتتشال بـOffstage فالشاشة مش بتبقى رمادي.
+// • إعادة فتح كتاب PDF من المكتبة بتشتغل (pdf.js بيفصل البافر فبنديله نسخة كل مرة).
 // • «علّم هنا» و«العلامات والملاحظات» بقى شكلهم وأسمهم مختلفين، وزر الرجوع له اسم.
 library;
 
@@ -156,11 +157,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
         return;
       }
       try {
-        final doc = await PdfDocument.openData(bytes);
+        // نسخة مستقلة لكل مستهلك: pdf.js بيفصل البافر اللي بياخده.
+        final doc = await PdfDocument.openData(Uint8List.fromList(bytes));
         if (_disposed) return;
         setState(() => _pdfDoc = doc);
         // نفس الملف يُفتح في pdf.js مرة واحدة لاستخراج نص الصفحات.
-        openPdfText(bytes).then((k) {
+        openPdfText(Uint8List.fromList(bytes)).then((k) {
           if (!_disposed && k != null) setState(() => _pdfTextKey = k);
         });
         if (doc.pagesCount != book.totalPages) {
