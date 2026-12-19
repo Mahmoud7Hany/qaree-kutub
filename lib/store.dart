@@ -1,6 +1,11 @@
 // مخزن التطبيق — Hive محلي 100% (على الويب يستخدم IndexedDB).
 // صناديق: books (خرائط الكتب) / pdfs (بايتات PDF) / bookmarks / settings / stats / thumbs
 // لا سيرفر ولا حساب ولا Firebase.
+//
+// تعديل (١٩ ديسمبر ٢٠٢٦):
+// ١) عدد الصفحات في saveProgress مش بيتمسح برقم قديم (كان بيرجّع الكتب
+//    النصية لـ «صفحة ١ من ١» ويضيّع مكان القراءة).
+// ٢) «الشاشة تفضل صاحية» بقت مقفولة افتراضياً لحد ما المستخدم يفعّلها.
 library;
 
 import 'dart:convert';
@@ -93,7 +98,8 @@ class AppStore extends ChangeNotifier {
   bool get focusMode => _get<bool>('focusMode', false);
   set focusMode(bool v) => _set('focusMode', v);
 
-  bool get wakeLock => _get<bool>('wakeLock', true);
+  // افتراضي: مقفولة — المستخدم هو اللي يفعّلها من «شكل الصفحة».
+  bool get wakeLock => _get<bool>('wakeLock', false);
   set wakeLock(bool v) => _set('wakeLock', v);
 
   String get sortMode => _get<String>('sortMode', 'recent');
@@ -295,7 +301,11 @@ class AppStore extends ChangeNotifier {
     // ٠ موضع صالح (بداية الكتاب). الشرط القديم كان بيخلي القارئ يفتح
     // على موضع أقدم متسجل لو خرج من صفحة ١.
     map['charOffset'] = charOffset;
-    if (totalPages != null) map['totalPages'] = totalPages;
+    // عدد الصفحات ما ينزلش لصفر/واحد بسبب قيمة قديمة جاية من واجهة لسه
+    // ما اكملتش التقسيم: بنكتبه بس لو رقم صالح.
+    if (totalPages != null && totalPages > 0) {
+      map['totalPages'] = totalPages;
+    }
     map['lastOpenedAt'] = DateTime.now().millisecondsSinceEpoch;
     await _books.put(bookId, map);
     notifyListeners();

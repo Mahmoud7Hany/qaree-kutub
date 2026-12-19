@@ -67,6 +67,43 @@
       e.preventDefault();
     }, { passive: false });
   </script>
+
+  <style>
+    /* شاشة الإقلاع (HTML): بتظهر من أول لحظة قبل ما Flutter يحمّل،
+       فمفيش شاشة بيضا فاضية. بتتشال أول ما أول فريم يترسم. */
+    #qareeSplash {
+      position: fixed;
+      inset: 0;
+      z-index: 99998;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #1F4B43;
+      font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif;
+      transition: opacity .35s ease;
+    }
+    #qareeSplash .logo {
+      width: 96px; height: 96px; border-radius: 24px;
+      background: linear-gradient(135deg, #2C6157 0%, #14312A 100%);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 24px rgba(0,0,0,.35);
+    }
+    #qareeSplash .logo svg { width: 58px; height: 58px; }
+    #qareeSplash .name {
+      margin-top: 18px; color: #F6ECD4; font-size: 22px; font-weight: 700;
+      letter-spacing: 0;
+    }
+    #qareeSplash .spin {
+      margin-top: 22px; width: 26px; height: 26px; border-radius: 50%;
+      border: 3px solid rgba(216,167,94,.28); border-top-color: #D8A75E;
+      animation: qareeSpin .9s linear infinite;
+    }
+    @keyframes qareeSpin { to { transform: rotate(360deg); } }
+    #qareeSplash .hint {
+      margin-top: 14px; color: rgba(246,236,212,.65); font-size: 13px;
+    }
+  </style>
 </head>
 <body>
   <!-- pdf.js 3.11.174 محلي (web/pdfjs) — بدون CDN، يعمل أوفلاين -->
@@ -201,6 +238,40 @@
         function () { location.reload(); });
       setTimeout(function () { location.reload(); }, 2500);
     };
+  </script>
+  <!-- شاشة إقلاع: لوجو + اسم التطبيق + مؤشر تحميل (بدل الشاشة البيضا) -->
+  <div id="qareeSplash" dir="rtl">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+        <path d="M32 16c-5-3.4-11-4.6-17-4.6v33c6 0 12 1.2 17 4.6 5-3.4 11-4.6 17-4.6v-33c-6 0-12 1.2-17 4.6z"
+              fill="#F0CE8E"/>
+        <path d="M32 16v33" stroke="#1F4B43" stroke-width="2.2"/>
+        <path d="M42 13v14l4-3 4 3V13z" fill="#D8A75E"/>
+      </svg>
+    </div>
+    <div class="name">قارئ كتب</div>
+    <div class="spin" aria-hidden="true"></div>
+    <div class="hint">بيتم التحميل…</div>
+  </div>
+  <script>
+    (function () {
+      var splash = document.getElementById('qareeSplash');
+      var removed = false;
+      function hideSplash() {
+        if (removed || !splash) return;
+        removed = true;
+        splash.style.opacity = '0';
+        setTimeout(function () {
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+        }, 380);
+      }
+      // Flutter بيبعت الحدث ده أول ما أول فريم يترسم.
+      window.addEventListener('flutter-first-frame', hideSplash);
+      // احتياط: لو الحدث ما وصلش (نسخة أقدم أو خطأ)، نشيل الشاشة بعد ٦٠ ثانية
+      // أو أول ما نلاقي عنصر Flutter فيه محتوى حقيقي.
+      setTimeout(hideSplash, 60000);
+      window.addEventListener('error', function () { setTimeout(hideSplash, 8000); });
+    })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

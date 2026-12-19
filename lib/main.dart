@@ -1,9 +1,14 @@
 // قارئ كتب — تطبيق قراءة عربي أوفلاين بالكامل.
 // RTL بالكامل، تخزين محلي 100% (Hive)، بلا سيرفر ولا حساب.
+//
+// تعديل (١٩ ديسمبر ٢٠٢٦): بدل الشاشة البيضا أول ما التطبيق يفتح، بقى فيه
+// شاشة إقلاع بعلامة التطبيق، وتحميل الخطوط بقى في الخلفية مش بيوقف أول رسم،
+// وسلوك التمرير بقى يقبل السحب بالماوس كمان مش باللمس بس.
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -61,7 +66,7 @@ Future<void> _loadWebFonts() async {
     try {
       final resp = await http
           .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 4));
       if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         final loader = FontLoader(family);
         loader.addFont(Future.value(resp.bodyBytes.buffer.asByteData()));
@@ -74,18 +79,136 @@ Future<void> _loadWebFonts() async {
 
   try {
     await Future.wait(fonts.map(loadOne))
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 6));
   } on TimeoutException {
     // انتهت المهلة — الخطوط التي اكتملت تكفي، والباقي يُتجاهل.
   }
 }
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await _loadWebFonts();
-  final store = AppStore();
-  await store.init();
-  runApp(MyApp(store: store));
+  runApp(const QareeBoot());
+}
+
+/// الإقلاع: شاشة ترحيب بعلامة التطبيق بدل الشاشة البيضا، والخطوط والكتب
+/// بتتحمّل في الخلفية. قبل كده كان `await _loadWebFonts()` بيوقف أول رسم
+/// لحد ١٢ ثانية، فالمستخدم كان يشوف شاشة بيضا فاضية.
+class QareeBoot extends StatefulWidget {
+  const QareeBoot({super.key});
+
+  @override
+  State<QareeBoot> createState() => _QareeBootState();
+}
+
+class _QareeBootState extends State<QareeBoot> {
+  AppStore? _store;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    // الخطوط في الخلفية — أول رسم ما يستناهاش.
+    unawaited(_loadWebFonts());
+    final store = AppStore();
+    try {
+      await store.init();
+    } catch (_) {
+      // لو فشل فتح المخزن لأي سبب، نكمل بالشاشة الفاضية بدل ما نعلّق.
+    }
+    if (!mounted) return;
+    setState(() => _store = store);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = _store;
+    if (store == null) return const _BootSplash();
+    return MyApp(store: store);
+  }
+}
+
+/// شاشة الإقلاع: خلفية خضراء داكنة + الكتاب + «قارئ كتب» + مؤشر تحميل.
+class _BootSplash extends StatelessWidget {
+  const _BootSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(AppTheme.day),
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: const Color(0xFF1F4B43),
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF2C6157), Color(0xFF14312A)],
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.3),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(Icons.menu_book_rounded,
+                      size: 52, color: Color(0xFFF0CE8E)),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'قارئ كتب',
+                  style: TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFF6ECD4),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                const SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: Color(0xFFD8A75E),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// سلوك التمرير: يسمح بالسحب بالماوس كمان (ويب/ديسك توب)، مش باللمس بس.
+/// قبل كده شاشة الإعدادات وشيت «شكل الصفحة» مكانوش بيتسكرولوا بالماوس.
+class QareeScrollBehavior extends MaterialScrollBehavior {
+  const QareeScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.invertedStylus,
+      };
 }
 
 class MyApp extends StatelessWidget {
@@ -101,6 +224,7 @@ class MyApp extends StatelessWidget {
         return MaterialApp(
           title: 'قارئ كتب',
           debugShowCheckedModeBanner: false,
+          scrollBehavior: const QareeScrollBehavior(),
           theme: buildTheme(theme),
           locale: const Locale('ar'),
           supportedLocales: const [Locale('ar'), Locale('en')],

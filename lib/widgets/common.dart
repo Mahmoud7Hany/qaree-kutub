@@ -1,5 +1,8 @@
 // ويدجتات مشتركة: غلاف مولّد + شريط تقدم + أزرار.
-library;
+//
+// تعديل (١٩ ديسمبر ٢٠٢٦): الغلاف الصغير (٦٢–٧٤ بكسل) بقى يعرض الحرف الأول
+// ونوع الكتاب بس، بدل عنوان متقطع زي «كتاب نص عرب…» — العنوان كامل جانب
+// الغلاف في نفس الكارت.
 
 import 'dart:typed_data';
 
@@ -113,19 +116,21 @@ class BookCover extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  book.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'NotoKufiArabic',
-                    fontSize: height >= 100 ? 13 : 11,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    height: 1.4,
+                if (width >= 100) ...[
+                  Text(
+                    book.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontSize: height >= 100 ? 13 : 11,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      height: 1.4,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
+                  const SizedBox(height: 2),
+                ],
                 Text(
                   book.kind == 'pdf' ? 'ملف PDF' : 'كتاب نصي',
                   style: TextStyle(

@@ -1,6 +1,10 @@
 // شاشة «ضيف كتاب» — تاب «ملف PDF» و«كتاب من نص».
 // عنوان + نص + سطر «هيتقسّم على N صفحة على مقاس شاشتك» (يُحسَب فعلياً)
 // + خيار «ضيفه كفصل جديد» + زر «حوّله لكتاب».
+//
+// تعديل (١٩ ديسمبر ٢٠٢٦): الملف التالف بقى له رسالة خطأ واضحة جوه الشاشة
+// (مش توست بيطير)، وفيه مؤشر «بيتم قراءة الملف…» أثناء فتح PDF كبير،
+// والملف الفاشل بيتشال من الخانة بدل ما يفضل معلّق فيها.
 library;
 
 import 'dart:typed_data';
@@ -35,6 +39,7 @@ class _AddBookScreenState extends State<AddBookScreen>
   String? _pdfName;
   int? _pdfPages;
   bool _busy = false;
+  String? _pdfError; // رسالة خطأ واضحة لو الملف مش PDF صالح
   String? _asChapterBookId;
 
   AppStore get store => widget.store;
@@ -72,12 +77,19 @@ class _AddBookScreenState extends State<AddBookScreen>
               style: TextStyle(fontFamily: 'NotoKufiArabic'))));
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _pdfError = null;
+    });
     try {
       final doc = await PdfDocument.openData(file.bytes!);
       final pages = doc.pagesCount;
       await doc.close();
+      if (pages <= 0) {
+        throw const FormatException('no pages');
+      }
       setState(() {
+        _pdfError = null;
         _pdfBytes = file.bytes;
         _pdfName = file.name;
         _pdfPages = pages;
@@ -94,6 +106,13 @@ class _AddBookScreenState extends State<AddBookScreen>
     } catch (e) {
       if (!mounted) return;
       debugPrint('PDF open failed: $e');
+      // الملف الفاشل ما يفضلش مربوط بالخانة، والرسالة تفضل ظاهرة في الشاشة.
+      setState(() {
+        _pdfBytes = null;
+        _pdfPages = null;
+        _pdfName = null;
+        _pdfError = 'الملف «${file.name}» مش PDF صالح — جرّب ملف تاني.';
+      });
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('الملف مش PDF صالح — جرّب ملف تاني',
               style: TextStyle(fontFamily: 'NotoKufiArabic'))));
@@ -300,11 +319,23 @@ class _AddBookScreenState extends State<AddBookScreen>
               ElevatedButton(
                 onPressed: canSave && !_busy ? _save : null,
                 child: _busy
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2),
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                color: Colors.white, strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            isPdf ? 'بيتم الحفظ…' : 'بيتم التحويل…',
+                            style: const TextStyle(
+                                fontFamily: 'NotoKufiArabic',
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ],
                       )
                     : Text(isPdf ? 'ضيف الكتاب' : 'حوّله لكتاب'),
               ),
@@ -328,9 +359,27 @@ class _AddBookScreenState extends State<AddBookScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.picture_as_pdf,
-                size: 64, color: colors.primary.withOpacity(0.7)),
+            if (_busy && _pdfPages == null)
+              // مؤشر واضح أثناء فتح ملف كبير (كانت الشاشة ساكتة ٣٠ ثانية)
+              const SizedBox(
+                width: 54,
+                height: 54,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              )
+            else
+              Icon(Icons.picture_as_pdf,
+                  size: 64, color: colors.primary.withOpacity(0.7)),
             const SizedBox(height: 12),
+            if (_busy && _pdfPages == null)
+              Text(
+                'بيتم قراءة الملف… استنى شوية',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'NotoKufiArabic',
+                  fontWeight: FontWeight.bold,
+                  color: colors.primary,
+                ),
+              ),
             Text(
               _pdfName ?? 'اضغط لاختيار ملف PDF من جهازك',
               textAlign: TextAlign.center,
@@ -347,6 +396,21 @@ class _AddBookScreenState extends State<AddBookScreen>
                 style: TextStyle(
                   fontFamily: 'NotoKufiArabic',
                   color: colors.muted,
+                ),
+              ),
+            ],
+            if (_pdfError != null) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  _pdfError!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: 'NotoKufiArabic',
+                    color: Color(0xFFB3261E),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],

@@ -2,6 +2,14 @@
 // صفحات نصية مقسّمة (تقليب 3D بـ PageView + transform) أو PDF مرندر كصور (pdfx).
 // حفظ فوري للمكان (صفحة + موضع تمرير + موضع حرف)، استئناف دقيق،
 // علامات على جمل بضغط مطوّل، قفز سلس للعلامة مع وميض، وضع تركيز، سطوع، إبقاء الشاشة صاحية.
+//
+// تعديل (١٩ ديسمبر ٢٠٢٦) — إصلاحات مراجعة أول مستخدم:
+// • عدد الصفحات بيتحفظ صح للكتب النصية (مكان القراءة ما بقاش يرجع لأول صفحة).
+// • صفحة الاستئناف ما بقتش تظليل كامل يشبه تحديد النص.
+// • صور صفحات الـPDF: تحميل مضمون مع إعادة محاولة ورسالة لو فشلت (مفيش صفحة رمادي فاضية).
+// • تحديد الـPDF بقى بالكلمة من غير SelectionArea بتاع المتصفح (مفيش بلوك ٥ سطور ولا نص مقلوب).
+// • وضع التركيز: أي ضغطة ترجّع الأشرطة، وأطراف الصفحة بتقلّب في كل الأحوال.
+// • «علّم هنا» و«العلامات والملاحظات» بقى شكلهم وأسمهم مختلفين، وزر الرجوع له اسم.
 library;
 
 import 'dart:async';
@@ -61,14 +69,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Offset _pdfLpPos = Offset.zero;
   int _pdfSelPage = 0;
   // تحديد PDF على مستوى الكلمة: العنصر (السطر) المحدد + كلماته + النطاق.
-  PdfTextItem? _pdfSelItem;
+  PdfLine? _pdfSelItem;
   List<PdfWord> _pdfWords = const <PdfWord>[];
   int _pdfWordStart = -1;
   int _pdfWordEnd = -1;
   Offset _pdfDragPos = Offset.zero;
   final Map<int, Uint8List> _imgCache = {};
   final Set<int> _rendering = {};
+  final Set<int> _imgFailed = {};
+  // سطور وكلمات كل صفحة PDF (تجميع حروف pdf.js)
+  final Map<int, List<PdfLine>> _pdfLines = {};
   bool _pdfError = false;
+  // ضغطة سريعة على صفحة PDF (لإظهار الأشرطة في وضع التركيز)
+  DateTime _pdfTapStart = DateTime.now();
+  Offset _pdfTapPos = Offset.zero;
 
   late final PageController _pageCtrl;
   final ScrollController _scrollCtrl = ScrollController();
@@ -165,13 +179,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _renderThumb(PdfDocument doc) async {
     try {
-      final page = await doc.getPage(1);
-      final img = await page.render(
+      final page = await _serializeRender(() => doc.getPage(1));
+      final img = await _serializeRender(() => page.render(
         width: 220,
         height: 220 * page.height / page.width,
         format: PdfPageImageFormat.jpeg,
         quality: 70,
-      );
+      ));
       await page.close();
       if (img != null && !_disposed) {
         store.saveThumb(_book!.id, img.bytes);
@@ -226,12 +240,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final charOffset = _pagination != null && _page - 1 < _pagination!.pageStartOffsets.length
         ? _pagination!.pageStartOffsets[_page - 1]
         : book.charOffset;
+    // عدد الصفحات الحقيقي من التقسيم الحالي — book.totalPages ممكن يكون
+    // لسه القيمة القديمة (١) فكان بيتمسح بيه العدد الصحيح بعد الحفظ.
+    final total = (_pagination?.count ?? 0) > 0
+        ? _pagination!.count
+        : _book!.totalPages;
     store.saveProgress(
       book.id,
       page: _page < 1 ? 1 : _page,
       scrollFraction: _scrollFrac,
       charOffset: charOffset,
-      totalPages: _book!.totalPages,
+      totalPages: total,
     );
   }
 
@@ -302,9 +321,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('تمت إضافة العلامة',
+        content: Text('تمت إضافة العلامة — شوفها من «العلامات والملاحظات»',
             style: TextStyle(fontFamily: 'NotoKufiArabic')),
-        duration: Duration(seconds: 1),
+        duration: Duration(seconds: 2),
       ),
     );
   }
@@ -506,8 +525,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ),
                 ),
               // مناطق الضغط على طرفي الشاشة للتقليب (في وضع الصفحات)
-              if (_chromeVisible && !isScrollMode)
-                ..._edgeTapZones(),
+              // أطراف التقليب شغالة دايماً في وضع الصفحات — قبل كده كانت
+              // بتختفي مع الأشرطة في وضع التركيز، فالصفحة تتقفل وما تتقلبش.
+              if (!isScrollMode) ..._edgeTapZones(),
               // بار التحديد بتاع التطبيق: حفظ / تعليق / نسخ / رجوع
               if (_selMenuVisible && _pendingSelection.trim().isNotEmpty)
                 _selectionMenu(colors),
@@ -559,6 +579,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           children: [
             IconButton(
               icon: const Icon(Icons.arrow_forward),
+              tooltip: 'رجوع',
               onPressed: () => Navigator.of(context).pop(),
             ),
             Expanded(
@@ -596,15 +617,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
               tooltip: 'شكل الصفحة',
               onPressed: _openShapeSheet,
             ),
+            // زر «علّم الصفحة» بقى شكله مختلف عن زر قائمة العلامات — كانوا
+            // أيقونتين متشابهين جنب بعض، والضغط على واحدة كان بيبان كأن
+            // التاني هو اللي اشتغل.
             IconButton(
-              icon: Icon(
-                  hasMark ? Icons.bookmark : Icons.bookmark_add_outlined,
+              icon: Icon(hasMark ? Icons.bookmark : Icons.bookmark_add,
                   color: hasMark ? colors.gold : null),
-              tooltip: hasMark ? 'الصفحة معلّمة' : 'علّم هنا',
+              tooltip: hasMark ? 'الصفحة معلّمة' : 'علّم الصفحة',
               onPressed: () => _addBookmarkHere(),
             ),
             IconButton(
-              icon: const Icon(Icons.bookmarks_outlined),
+              icon: const Icon(Icons.list_alt_rounded),
               tooltip: 'العلامات والملاحظات',
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -734,6 +757,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _pagination = pag;
     _pageSize = size;
     _lastFontScale = store.fontScale;
+    // صفحة محفوظة أكبر من عدد الصفحات الحالي (خط أكبر/شاشة أصغر) ترجع لآخر صفحة.
+    if (_page > pag.count) _page = pag.count;
     // تحديث عدد الصفحات والفصول (عناوين «الفصل ...» في بداية سطور)
     final chapters = <Chapter>[];
     final lines = _text.split('\n');
@@ -870,6 +895,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         if (_selPage < 0) _pressGlobal = e.position;
       },
       child: GestureDetector(
+      onTap: _onChromeTap,
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         decoration: BoxDecoration(
@@ -1084,6 +1110,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (store.focusMode) setState(() => _chromeVisible = !_chromeVisible);
   }
 
+  /// ضغطة على حافة الصفحة في وضع التركيز ترجّع الأشرطة.
+  void _onChromeTap() {
+    if (store.focusMode && !_chromeVisible) {
+      setState(() => _chromeVisible = true);
+    }
+  }
+
   void _clearSelection() {
     if (_selPage < 0 && _selStart < 0 && !_selMenuVisible) return;
     setState(() {
@@ -1192,13 +1225,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
             : (m.hasNote ? colors.highlightGreen : colors.highlightGold),
       ));
     }
-    if (isResumePage && ranges.isEmpty) {
-      // تظليل ذهبي خفيف على أول سطر في صفحة الاستئناف
-      final firstLineEnd =
-          pageText.indexOf('\n').clamp(0, pageText.length);
-      final end = firstLineEnd > 0 ? firstLineEnd : pageText.length.clamp(0, 60);
-      ranges.add((start: 0, end: end, color: colors.highlightGold));
-    }
+    // ملاحظة: شالينا تظليل «وقفت هنا» على أول سطر/فقرة. كان بيطلع كأن
+    // النص كله متحدد (بلوك غامق) وأول ما المستخدم يفتح كتاب نصي يفتكره
+    // تحديد مش قادر يشيله. بدله شارة «وقفت هنا» اللي تحت الصفحة.
     ranges.sort((a, b) => a.start.compareTo(b.start));
     final spans = <InlineSpan>[];
     var cursor = 0;
@@ -1338,35 +1367,82 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   // ================= صفحات PDF =================
 
-  Future<Uint8List?> _pageImage(int page) async {
+  /// صورة صفحة PDF. الأصل زي ما كان، وزيادة: لو الرندر فشل بنعلّم
+  /// الصفحة فاشلة ونعمل setState، فتظهر رسالة «إعادة المحاولة» بدل
+  /// مستطيل فاضي يفضل كده لحد ما المستخدم يقلب صفحة تانية.
+  // رندر واحد بس في نفس الوقت على نفس المستند. طلبين مع بعض (مصغّرة
+  // الغلاف + صفحة) كانوا بيرجعوا صورة فاضية، والصفحة تفضل مستطيل رمادي.
+  Future<void> _renderLock = Future<void>.value();
+
+  Future<T> _serializeRender<T>(Future<T> Function() job) async {
+    final prev = _renderLock;
+    final gate = Completer<void>();
+    _renderLock = gate.future;
+    await prev;
+    try {
+      return await job();
+    } finally {
+      gate.complete();
+    }
+  }
+
+  Future<Uint8List?> _pageImage(int page, {bool retry = false}) async {
+    if (retry) _imgFailed.remove(page);
     if (_imgCache.containsKey(page)) return _imgCache[page];
     if (_rendering.contains(page) || _pdfDoc == null) return null;
     _rendering.add(page);
     try {
-      final p = await _pdfDoc!.getPage(page);
+      final p = await _serializeRender(() => _pdfDoc!.getPage(page));
       final w = 1080.0;
-      final img = await p.render(
+      final img = await _serializeRender(() => p.render(
         width: w,
         height: w * p.height / p.width,
         format: PdfPageImageFormat.jpeg,
         quality: 85,
         backgroundColor: '#FFFFFF',
-      );
+      ));
       await p.close();
-      if (img != null) {
-        // احتفظ بصفحتين حول الحالية فقط
-        _imgCache.removeWhere(
-            (k, _) => (k - _page).abs() > 2);
-        _imgCache[page] = img.bytes;
+      final bytes = img?.bytes;
+      if (bytes != null && bytes.isNotEmpty) {
+        // احتفظ بثلاث صفحات حول الحالية فقط
+        _imgCache.removeWhere((k, _) => (k - _page).abs() > 3);
+        _imgCache[page] = bytes;
+        _imgFailed.remove(page);
         if (!_disposed && mounted) setState(() {});
-        return img.bytes;
+        return bytes;
       }
+      _imgFailed.add(page);
+      if (!_disposed && mounted) setState(() {});
     } catch (_) {
-      // يظهر مؤشر تحميل ثم يعيد المحاولة عند إعادة البناء
+      _imgFailed.add(page);
+      if (!_disposed && mounted) setState(() {});
     } finally {
       _rendering.remove(page);
     }
     return null;
+  }
+
+  /// صفحة PDF فشل رندرها: رسالة واضحة + إعادة محاولة (بدل مستطيل فاضي).
+  Widget _pdfPageFailed(QareeColors colors, int pageNo) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.image_not_supported_outlined,
+              size: 40, color: colors.muted),
+          const SizedBox(height: 8),
+          Text(
+            'تعذّر عرض صفحة ${arDigits(pageNo)}',
+            style: TextStyle(fontFamily: 'NotoKufiArabic', color: colors.text),
+          ),
+          TextButton(
+            onPressed: () => _pageImage(pageNo, retry: true),
+            child: const Text('إعادة المحاولة',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildPdfPaged(QareeColors colors, Book book) {
@@ -1425,6 +1501,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
             h > 0 ? (d.localPosition.dy / h).clamp(0.0, 1.0) : 0.5;
         _showPdfLongPressBar(pageNo, yFrac);
       },
+      child: Listener(
+      // Listener بياخد الضغطة الخام قبل InteractiveViewer، فوضع التركيز
+      // بيرجع أشرطته بأي ضغطة قصيرة على الصفحة.
+      onPointerDown: (e) {
+        _pdfTapStart = DateTime.now();
+        _pdfTapPos = e.position;
+      },
+      onPointerUp: (e) {
+        if (store.focusMode &&
+            DateTime.now().difference(_pdfTapStart).inMilliseconds < 400 &&
+            (e.position - _pdfTapPos).distance < 12) {
+          setState(() => _chromeVisible = !_chromeVisible);
+        }
+      },
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         decoration: BoxDecoration(
@@ -1443,7 +1533,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
           children: [
             Positioned.fill(
               child: cached == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? (_imgFailed.contains(pageNo)
+                      ? _pdfPageFailed(colors, pageNo)
+                      : const Center(child: CircularProgressIndicator()))
                   : InteractiveViewer(
                       transformationController: zoomCtrl,
                       minScale: 0.5,
@@ -1460,8 +1552,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                 : BoxFit.fitWidth,
                             width: double.infinity,
                           ),
-                          // النص الشفاف في نفس مواضع الحروف = تحديد حقيقي
-                          // للجملة فوق صورة الصفحة، ويكبر مع التكبير.
+                          // تحديد الكلمات من إحداثيات pdf.js فوق الصورة.
                           Positioned.fill(child: _pdfTextLayer(pageNo)),
                         ],
                       ),
@@ -1550,6 +1641,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ],
         ),
+      ),
       ),
       ),
     );
@@ -1676,8 +1768,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  /// بار الضغط المطوّل على PDF: «علّم / ملاحظة / نسخ».
-  /// نص الصفحة الشفاف فوق صورتها، جوه الـ InteractiveViewer نفسه.
+  /// طبقة نص PDF: مفيش نص شفاف مرسوم فوق الصورة ولا SelectionArea بتاع
+  /// المتصفح. التحديد بقى هندسي من إحداثيات الكلمات اللي pdf.js بيرجّعها،
+  /// فالكلمة تتحدد كاملة بترتيبها المنطقي — مش حرف واحد ولا بلوك ٥ سطور.
   Widget _pdfTextLayer(int pageNo) {
     final key = _pdfTextKey;
     if (key == null) return const SizedBox.shrink();
@@ -1702,7 +1795,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
         }
         _pdfTextScale[pageNo] = scale;
         final colors = QareeColors.of(AppThemeLabel.fromKey(store.themeKey));
+        final lines = _linesOf(pageNo, info);
         return Listener(
+          behavior: HitTestBehavior.translucent,
           onPointerDown: (e) {
             _pdfLpStart = DateTime.now();
             _pdfLpPos = e.localPosition;
@@ -1711,87 +1806,103 @@ class _ReaderScreenState extends State<ReaderScreen> {
             final held = DateTime.now().difference(_pdfLpStart);
             if (held.inMilliseconds > 450 &&
                 (e.localPosition - _pdfLpPos).distance < 14) {
-              _selectPdfWordAt(pageNo, _pdfLpPos, scale, sy, info);
-            }
-          },
-          child: SelectionArea(
-          onSelectionChanged: (sel) {
-            final t = (sel?.plainText ?? '').trim();
-            if (t.isNotEmpty) {
-              _pdfSelPage = pageNo;
-              _pdfSel.value = t;
+              _selectPdfWordAt(pageNo, _pdfLpPos, scale, sy, info, lines);
             }
           },
           child: Stack(
-            children: <Widget>[...info.items.map((it) {
-              return Positioned(
-                left: it.x * scale,
-                top: (info.height - it.y - it.h) * sy,
-                width: it.w * scale,
-                height: it.h * sy * 1.4,
-                child: Text(
-                  it.text,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  textDirection:
-                      it.rtl ? TextDirection.rtl : TextDirection.ltr,
-                  style: TextStyle(
-                    fontSize: it.h * sy,
-                    height: 1.0,
-                    fontFamily: 'NotoNaskhArabic',
-                    color: Colors.transparent,
-                  ),
-                ),
-              );
-            }).toList(),
-                ..._pdfSelOverlay(pageNo, info, scale, sy, colors)],
+            children: _pdfSelOverlay(pageNo, info, scale, sy, colors),
           ),
-        ));
+        );
       },
     );
   }
 
-  /// كلمة داخل سطر PDF: نصها + حدودها في إحداثيات الصفحة.
-  List<PdfWord> _wordsOfItem(PdfTextItem it, double scale) {
-    final out = <PdfWord>[];
-    final re = RegExp(r'\S+');
-    final style = TextStyle(
-      fontFamily: 'NotoNaskhArabic',
-      fontSize: it.h * scale,
-      height: 1.0,
-    );
-    final ms = re.allMatches(it.text).toList();
-    if (ms.isEmpty) return out;
-    final widths = <double>[];
-    var total = 0.0;
-    for (final m in ms) {
-      final tp = TextPainter(
-        text: TextSpan(text: m.group(0), style: style),
-        textDirection: it.rtl ? TextDirection.rtl : TextDirection.ltr,
-      )..layout();
-      final w = scale > 0 ? tp.width / scale : tp.width;
-      widths.add(w);
-      total += w;
+  /// تجميع حروف pdf.js في سطور، والسطر في كلمات — مرة واحدة لكل صفحة.
+  /// بعض ملفات الـPDF بتطلع كل حرف عنصر لوحده، فالتجميع هنا هو اللي
+  /// بيرجّع «الكلمة» و«السطر» معنى.
+  List<PdfLine> _linesOf(int pageNo, PdfTextPage info) {
+    final cached = _pdfLines[pageNo];
+    if (cached != null) return cached;
+    // بنسيب عناصر المسافات كمان: في ملفات كتير المسافة عنصر لوحده،
+    // وهي أوضح حد بين كلمتين. (قبل كده كنا بنشيلها فالكلمات كانت تتلزق.)
+    final items = info.items.where((e) => e.text.isNotEmpty).toList();
+    if (items.isEmpty) {
+      _pdfLines[pageNo] = const <PdfLine>[];
+      return const <PdfLine>[];
     }
-    // نطابق مجموع عرض الكلمات مع عرض السطر الحقيقي من pdf.js
-    final k = total > 0 ? it.w / total : 1.0;
-    if (it.rtl) {
-      // العربي: أول كلمة منطقياً على يمين السطر
-      var xr = it.x + it.w;
-      for (var i = 0; i < ms.length; i++) {
-        final w = widths[i] * k;
-        xr -= w;
-        out.add(PdfWord(ms[i].group(0)!, xr, xr + w));
+    final sorted = List<PdfTextItem>.from(items)
+      ..sort((a, b) => b.y.compareTo(a.y));
+    final groups = <List<PdfTextItem>>[];
+    for (final it in sorted) {
+      final tol = (it.h > 0 ? it.h : 10) * 0.6;
+      List<PdfTextItem>? target;
+      for (final g in groups) {
+        if ((g.first.y - it.y).abs() <= tol) {
+          target = g;
+          break;
+        }
       }
-    } else {
-      var x = it.x;
-      for (var i = 0; i < ms.length; i++) {
-        final w = widths[i] * k;
-        out.add(PdfWord(ms[i].group(0)!, x, x + w));
-        x += w;
+      if (target == null) {
+        groups.add(<PdfTextItem>[it]);
+      } else {
+        target.add(it);
       }
     }
+    final out = <PdfLine>[];
+    for (final g in groups) {
+      g.sort((a, b) => a.x.compareTo(b.x));
+      final h = g.map((e) => e.h).reduce((a, b) => a > b ? a : b);
+      final rtl = g.where((e) => e.rtl).length * 2 >= g.length;
+      // الترتيب المنطقي: العربي من اليمين للشمال.
+      final logical = rtl ? g.reversed.toList() : g;
+      final words = <PdfWord>[];
+      var cur = <PdfTextItem>[];
+      void flush() {
+        if (cur.isEmpty) return;
+        var x0 = cur.first.x;
+        var x1 = cur.first.x + cur.first.w;
+        for (final e in cur) {
+          if (e.x < x0) x0 = e.x;
+          if (e.x + e.w > x1) x1 = e.x + e.w;
+        }
+        words.add(PdfWord(cur.map((e) => e.text).join(), x0, x1));
+        cur = <PdfTextItem>[];
+      }
+
+      for (final it in logical) {
+        if (it.text.trim().isEmpty) {
+          // عنصر مسافة = نهاية كلمة
+          flush();
+          continue;
+        }
+        if (cur.isNotEmpty) {
+          final prev = cur.last;
+          final gap = rtl
+              ? prev.x - (it.x + it.w)
+              : it.x - (prev.x + prev.w);
+          // فجوة واضحة = مسافة بين كلمتين
+          if (gap > h * 0.22) flush();
+        }
+        cur.add(it);
+      }
+      flush();
+      var lx0 = g.first.x;
+      var lx1 = g.first.x + g.first.w;
+      for (final e in g) {
+        if (e.x < lx0) lx0 = e.x;
+        if (e.x + e.w > lx1) lx1 = e.x + e.w;
+      }
+      out.add(PdfLine(
+        text: logical.map((e) => e.text).join(),
+        x: lx0,
+        y: g.first.y,
+        w: lx1 - lx0,
+        h: h,
+        rtl: rtl,
+        words: words,
+      ));
+    }
+    _pdfLines[pageNo] = out;
     return out;
   }
 
@@ -1827,41 +1938,43 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   /// الضغطة المطوّلة على PDF: تبدأ بالكلمة اللي تحت الإصبع (مش السطر كله).
-  void _selectPdfWordAt(
-      int pageNo, Offset p, double scale, double sy, PdfTextPage info) {
-    if (scale <= 0 || sy <= 0 || info.items.isEmpty) return;
+  void _selectPdfWordAt(int pageNo, Offset p, double scale, double sy,
+      PdfTextPage info, List<PdfLine> lines) {
+    if (scale <= 0 || sy <= 0 || lines.isEmpty) return;
     final pageX = p.dx / scale;
     final pageY = info.height - p.dy / sy;
-    PdfTextItem? best;
+    PdfLine? best;
     var bestScore = double.infinity;
-    for (final it in info.items) {
-      final cy = it.y - it.h / 2; // منتصف السطر
+    for (final ln in lines) {
+      final cy = ln.y - ln.h / 2; // منتصف السطر
       final dy = (pageY - cy).abs();
-      if (dy > it.h * 2.4) continue;
-      final dx = pageX < it.x
-          ? it.x - pageX
-          : (pageX > it.x + it.w ? pageX - it.x - it.w : 0.0);
+      if (dy > ln.h * 2.4) continue;
+      final dx = pageX < ln.x
+          ? ln.x - pageX
+          : (pageX > ln.x + ln.w ? pageX - ln.x - ln.w : 0.0);
       final score = dy + dx * 0.3;
       if (score < bestScore) {
-        best = it;
+        best = ln;
         bestScore = score;
       }
     }
     if (best == null) return;
-    final words = _wordsOfItem(best, scale);
+    final words = best.words;
     if (words.isEmpty) {
       // سطر مفيهوش كلمات (رموز بس): نرجع للسطر كامل
+      final line = best;
       setState(() {
         _pdfSelPage = pageNo;
         _pdfSelItem = null;
         _pdfWords = const <PdfWord>[];
         _pdfWordStart = -1;
         _pdfWordEnd = -1;
-        _pdfSel.value = best!.text.trim();
+        _pdfSel.value = line.text.trim();
       });
       return;
     }
     final idx = _wordIndexIn(words, pageX);
+    if (idx < 0) return;
     setState(() {
       _pdfSelPage = pageNo;
       _pdfSelItem = best;
@@ -1875,8 +1988,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// مستطيل التحديد + مقابض التوسيع على كلمات PDF المحددة.
   List<Widget> _pdfSelOverlay(int pageNo, PdfTextPage info, double scale,
       double sy, QareeColors colors) {
-    final it = _pdfSelItem;
-    if (it == null || _pdfSelPage != pageNo || _pdfWords.isEmpty) {
+    final ln = _pdfSelItem;
+    if (ln == null || _pdfSelPage != pageNo || _pdfWords.isEmpty) {
       return const <Widget>[];
     }
     final s0 = _pdfWordStart.clamp(0, _pdfWords.length - 1);
@@ -1887,8 +2000,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final x1 = _pdfWords[s0].x1 > _pdfWords[e0].x1
         ? _pdfWords[s0].x1
         : _pdfWords[e0].x1;
-    final top = (info.height - it.y - it.h) * sy;
-    final h = it.h * sy * 1.5;
+    final top = (info.height - ln.y - ln.h) * sy;
+    final h = ln.h * sy * 1.5;
 
     Widget handle(double x, bool isStart) => Positioned(
           left: x * scale - 11,
@@ -1949,8 +2062,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
           child: ColoredBox(color: colors.primary.withOpacity(0.22)),
         ),
       ),
-      handle(it.rtl ? x1 : x0, true),
-      handle(it.rtl ? x0 : x1, false),
+      handle(ln.rtl ? x1 : x0, true),
+      handle(ln.rtl ? x0 : x1, false),
     ];
   }
 
@@ -2140,4 +2253,23 @@ class PdfWord {
   PdfWord(this.text, this.x0, this.x1);
   final String text;
   final double x0, x1;
+}
+
+/// سطر PDF بعد تجميع حروف pdf.js: نصه وحدوده وكلماته بترتيبها المنطقي.
+/// (y = خط الأساس، بنفس إحداثيات الصفحة اللي pdf.js بيرجّعها.)
+class PdfLine {
+  PdfLine({
+    required this.text,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.rtl,
+    required this.words,
+  });
+
+  final String text;
+  final double x, y, w, h;
+  final bool rtl;
+  final List<PdfWord> words;
 }

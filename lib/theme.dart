@@ -1,4 +1,8 @@
 // سمات التطبيق الثلاث: نهاري / ليلي / سيبيا — بالألوان المعتمدة بالظبط.
+//
+// تعديل (١٩ ديسمبر ٢٠٢٦): كل أنماط النص بقت بـ letterSpacing = ٠.
+// قيم Material 3 الافتراضية (٠٫٢٥) كانت بتفصل حروف العربي في الكروت
+// والملاحظات وقوائم العلامات، فالنص يبان مقطّع.
 library;
 
 import 'package:flutter/material.dart';
@@ -113,11 +117,11 @@ ThemeData buildTheme(AppTheme theme) {
     useMaterial3: true,
   );
   return base.copyWith(
-    textTheme: base.textTheme.apply(
+    textTheme: _noLetterSpacing(base.textTheme.apply(
       fontFamily: 'NotoKufiArabic',
       bodyColor: c.text,
       displayColor: c.text,
-    ),
+    )),
     appBarTheme: AppBarTheme(
       backgroundColor: c.background,
       foregroundColor: c.text,
@@ -154,5 +158,27 @@ ThemeData buildTheme(AppTheme theme) {
       ),
     ),
     dividerColor: c.line,
+  );
+}
+
+/// يشيل letterSpacing من كل أنماط النص — الحروف العربية لازم تتلزق في بعض.
+TextTheme _noLetterSpacing(TextTheme t) {
+  TextStyle? f(TextStyle? s) => s?.copyWith(letterSpacing: 0);
+  return t.copyWith(
+    displayLarge: f(t.displayLarge),
+    displayMedium: f(t.displayMedium),
+    displaySmall: f(t.displaySmall),
+    headlineLarge: f(t.headlineLarge),
+    headlineMedium: f(t.headlineMedium),
+    headlineSmall: f(t.headlineSmall),
+    titleLarge: f(t.titleLarge),
+    titleMedium: f(t.titleMedium),
+    titleSmall: f(t.titleSmall),
+    bodyLarge: f(t.bodyLarge),
+    bodyMedium: f(t.bodyMedium),
+    bodySmall: f(t.bodySmall),
+    labelLarge: f(t.labelLarge),
+    labelMedium: f(t.labelMedium),
+    labelSmall: f(t.labelSmall),
   );
 }
