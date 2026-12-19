@@ -555,6 +555,39 @@ class AppStore extends ChangeNotifier {
     }
     final data = Map<String, dynamic>.from(decoded);
 
+    // المفاتيح الأساسية: أي كائن JSON صالح لكن مش نسخة احتياطية (زي {} أو
+    // {"name":"x"}) كان بيتقبل ويقول «تم الاستيراد: ٠ كتب و٠ علامات».
+    const coreKeys = [
+      'app',
+      'version',
+      'books',
+      'bookmarks',
+      'settings',
+      'stats',
+      'pdfs',
+    ];
+    if (!coreKeys.any(data.containsKey)) {
+      throw const BackupFormatException(
+          'الملف مش نسخة احتياطية من التطبيق — مافيهوش أي مفتاح من مفاتيح النسخة.');
+    }
+    final appTag = data['app'];
+    if (appTag != null && appTag != 'qaree-kutub') {
+      throw const BackupFormatException(
+          'النسخة دي مش من تطبيق قارئ الكتب.');
+    }
+    if (data['books'] is! List) {
+      throw const BackupFormatException(
+          'النسخة مافيهاش قائمة كتب — مش نسخة احتياطية صالحة.');
+    }
+    if (data['bookmarks'] is! List) {
+      throw const BackupFormatException(
+          'النسخة مافيهاش قائمة علامات — مش نسخة احتياطية صالحة.');
+    }
+    if (data['settings'] is! Map) {
+      throw const BackupFormatException(
+          'النسخة مافيهاش إعدادات — مش نسخة احتياطية صالحة.');
+    }
+
     final settingsRaw = data['settings'];
     if (settingsRaw != null && settingsRaw is! Map) {
       throw const BackupFormatException('الإعدادات في النسخة مش بالشكل المتوقع.');

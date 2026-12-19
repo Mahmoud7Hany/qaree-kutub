@@ -213,4 +213,25 @@ void main() {
     expect(b.id, a.id);
     expect(store.books.length, 1);
   });
+
+  test('كائن JSON صالح لكن مش نسخة احتياطية بيترفض', () async {
+    final bad = <String>[
+      '{}',
+      '{"name":"x","items":[1,2,3]}',
+      '{"books":[]}',
+      '{"books":[],"bookmarks":[]}',
+      '{"app":"تطبيق تاني","books":[],"bookmarks":[],"settings":{}}',
+      '{"app":"qaree-kutub","books":"مش قائمة","bookmarks":[],"settings":{}}',
+    ];
+    for (final j in bad) {
+      Object? err;
+      try {
+        await store.importJson(j);
+      } catch (e) {
+        err = e;
+      }
+      expect(err, isA<BackupFormatException>(), reason: j);
+    }
+    expect(store.books.length, 0);
+  });
 }

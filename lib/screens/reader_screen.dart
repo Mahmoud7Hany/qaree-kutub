@@ -1208,7 +1208,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// ضغط مطوّل: نحدد الجملة اللي تحت الإصبع.
   void _startSelection(
       int pageIndex, String pageText, TextPainter painter, Offset local) {
-    final off = painter.getPositionForOffset(local).offset;
+    // الضغط في المساحة الفاضية تحت النص كان بيتحوّل لسطر بعيد عن الإصبع؛
+    // بنحصر الإحداثي في حدود النص قبل ما نسأل الـpainter.
+    final clamped =
+        Offset(local.dx, local.dy.clamp(0.0, painter.height));
+    final off = painter.getPositionForOffset(clamped).offset;
     // البداية كلمة واحدة تحت الإصبع — التوسيع والتضييق بمقابض التحديد.
     final b = wordBounds(pageText, off);
     final s = b.start.clamp(0, pageText.length);
@@ -1696,7 +1700,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
         clipBehavior: Clip.antiAlias,
         child: Stack(
           children: [
-            Positioned.fill(
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              // شريط ٥٦ بكسل تحت الصورة لما تكون صفحة «وقفت هنا»: الشارة
+              // ورقم الصفحة يقعدوا فيه بدل ما يتراكبوا على النص.
+              bottom: isResumePage ? 56 : 0,
               child: cached == null
                   ? (_imgFailed.contains(pageNo)
                       ? _pdfPageFailed(colors, pageNo)
@@ -1752,7 +1762,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     ),
             ),
             // تظليل العلامات على نفس مواضعها (يُعاد رسمه بعد كل رندر)
-            Positioned.fill(
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: isResumePage ? 56 : 0,
               child: LayoutBuilder(
                 builder: (context, c) => Stack(
                   children: marks.map((m) {
@@ -1782,7 +1796,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
             if (isResumePage)
               Positioned(
-                bottom: 40,
+                bottom: 30,
                 left: 0,
                 right: 0,
                 child: Center(
@@ -2393,7 +2407,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
               return KeyedSubtree(
                 key: _pageKeys.putIfAbsent(index, () => GlobalKey()),
                 child: SizedBox(
-                  height: cardW / aspect + 32,
+                  // +٥٦ لما تكون صفحة «وقفت هنا» عشان الصورة تفضل بحجمها
+                  // الكامل والشارة تقعد في شريط تحتها.
+                  height: cardW / aspect +
+                      32 +
+                      (_resumedPage == index + 1 ? 56 : 0),
                   child: _pdfPageView(colors, book, index + 1, store.fontScale),
                 ),
               );
