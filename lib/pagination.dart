@@ -39,6 +39,7 @@ Pagination paginateText(
   required double fontSize,
   TextDirection textDirection = TextDirection.rtl,
   String fontFamily = 'NotoNaskhArabic',
+  TextScaler textScaler = TextScaler.noScaling,
 }) {
   final clean = text.replaceAll('\r\n', '\n');
   if (clean.trim().isEmpty) {
@@ -50,7 +51,9 @@ Pagination paginateText(
     fontFamily: fontFamily,
     color: Colors.black,
   );
-  final lineHeight = fontSize * 1.9;
+  // ارتفاع السطر لازم يتحسب بالحجم الفعلي بعد تكبير خط النظام، وإلا
+  // التقسيم بيتجاهل التكبير والنص بيتقص في آخر الصفحة.
+  final lineHeight = textScaler.scale(fontSize) * 1.9;
   final maxLines = (height / lineHeight).floor().clamp(1, 10000);
 
   bool fits(int start, int len) {
@@ -58,6 +61,7 @@ Pagination paginateText(
       text: TextSpan(text: clean.substring(start, start + len), style: style),
       textDirection: textDirection,
       maxLines: maxLines,
+      textScaler: textScaler,
     );
     tp.layout(maxWidth: width);
     final ok = !tp.didExceedMaxLines && tp.height <= height + 1;
@@ -143,6 +147,7 @@ int estimatePages(
   required double width,
   required double height,
   required double fontSize,
+  TextScaler textScaler = TextScaler.noScaling,
 }) {
   if (text.trim().isEmpty) return 0;
   final style = TextStyle(
@@ -155,13 +160,19 @@ int estimatePages(
     text: TextSpan(text: sample, style: style),
     textDirection: directionOf(text),
     maxLines: 100000,
+    textScaler: textScaler,
   );
   tp.layout(maxWidth: width);
   final metrics = tp.computeLineMetrics();
-  if (metrics.isEmpty) return 1;
+  // الـTextPainter لازم يتحرر — كان بيسيب موارد مع كل تقدير.
+  if (metrics.isEmpty) {
+    tp.dispose();
+    return 1;
+  }
   final lineHeight = metrics.first.height;
   final linesPerPage = (height / lineHeight).floor().clamp(1, 10000);
   final charsPerLine = sample.length / metrics.length;
+  tp.dispose();
   final charsPerPage = charsPerLine * linesPerPage;
   if (charsPerPage <= 0) return 1;
   return (text.length / charsPerPage).ceil().clamp(1, 100000);

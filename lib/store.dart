@@ -34,9 +34,10 @@ class AppStore extends ChangeNotifier {
   late Box _progress;
   bool _ready = false;
 
-  /// أقصى حجم مقبول لملف النسخة الاحتياطية. أكبر من كده بنرفض برسالة
-  /// واضحة بدل ما التطبيق يعلّق وهو بيفك ملف ضخم.
-  static const int maxBackupBytes = 20 * 1024 * 1024;
+  /// أقصى حجم مقبول لملف النسخة الاحتياطية. لازم يبقى أكبر من أي نسخة
+  /// التطبيق نفسه بيعملها: PDF بحجم ١٦ ميجا بيتحوّل base64 لحوالي ٢٢
+  /// ميجا، فالحد ٢٠ ميجا كان بيرفض نسخة التطبيق نفسها.
+  static const int maxBackupBytes = 64 * 1024 * 1024;
   bool get ready => _ready;
 
   Future<void> init() async {
@@ -108,6 +109,48 @@ class AppStore extends ChangeNotifier {
   String get direction => _get<String>('direction', 'rtl');
   set direction(String v) => _set('direction', v);
   bool get isRtl => direction == 'rtl';
+
+  // ---------------- قفل التطبيق ----------------
+  // رقم سري محفوظ كبصمة مع ملح (مش الرقم نفسه). ده قفل ضد الاطّلاع
+  // السريع مش تشفير — البيانات نفسها مش مشفّرة.
+  bool get lockEnabled => _get<bool>('lockEnabled', false);
+  String get _lockHash => _get<String>('lockHash', '');
+  String get _lockSalt => _get<String>('lockSalt', '');
+
+  static String _pinHash(String pin, String salt) {
+    var h = 0x811c9dc5;
+    final src = '$salt|$pin|$salt';
+    for (var round = 0; round < 500; round++) {
+      for (final c in src.codeUnits) {
+        h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
+      }
+      h = (h ^ round) & 0xFFFFFFFF;
+    }
+    return h.toRadixString(16);
+  }
+
+  /// تفعيل القفل برقم (٤ أرقام على الأقل).
+  Future<bool> setLockPin(String pin) async {
+    final p = pin.trim();
+    if (p.length < 4) return false;
+    final salt = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    await _settings.put('lockSalt', salt);
+    await _settings.put('lockHash', _pinHash(p, salt));
+    await _settings.put('lockEnabled', true);
+    notifyListeners();
+    return true;
+  }
+
+  bool checkLockPin(String pin) {
+    if (!lockEnabled || _lockHash.isEmpty) return false;
+    return _pinHash(pin.trim(), _lockSalt) == _lockHash;
+  }
+
+  Future<void> disableLock() async {
+    await _settings.put('lockEnabled', false);
+    await _settings.put('lockHash', '');
+    notifyListeners();
+  }
 
   String get fitMode => _get<String>('fitMode', 'width');
   set fitMode(String v) => _set('fitMode', v);
@@ -231,7 +274,16 @@ class AppStore extends ChangeNotifier {
   Book? findBookWithSameContent({String? text, Uint8List? bytes}) {
     for (final b in books) {
       if (bytes != null && b.kind == 'pdf') {
-        // مقارنة بدون نسخ بايتات كل الكتب (كانت بتنسخ مكتبة كاملة لكل إضافة).
+        // بصمة محفوظة مع الكتاب: مفيش نسخ ولا مقارنة بايت-بايت لكل الكتب.
+        final raw = _books.get(b.id);
+        final storedHash =
+            raw is Map ? (raw['contentHash'] as String?) : null;
+        final h = contentHashOf(bytes);
+        if (storedHash != null) {
+          if (storedHash == h) return b;
+          continue;
+        }
+        // كتب قديمة من غير بصمة: مقارنة مباشرة بدون نسخ البايتات.
         final other = _rawPdfBytes(b.id);
         if (other != null &&
             other.length == bytes.length &&
@@ -246,6 +298,17 @@ class AppStore extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// بصمة سريعة للمحتوى (FNV-1a ٣٢ بت — نفس النتيجة على الويب وأندرويد).
+  /// بتتخزن مع الكتاب عشان مقارنة «نفس الملف» ماتحتاجش قراءة ومقارنة
+  /// بايتات كل كتب المكتبة مع كل إضافة.
+  static String contentHashOf(List<int> bytes) {
+    var h = 0x811c9dc5;
+    for (final b in bytes) {
+      h = ((h ^ (b & 0xFF)) * 0x01000193) & 0xFFFFFFFF;
+    }
+    return h.toRadixString(16);
   }
 
   static bool _sameBytes(Uint8List a, Uint8List b) {
@@ -276,7 +339,8 @@ class AppStore extends ChangeNotifier {
       colorSeed: Random().nextInt(1 << 30),
     );
     await _pdfs.put(book.id, bytes);
-    await _books.put(book.id, book.toMap());
+    final map = book.toMap()..['contentHash'] = contentHashOf(bytes);
+    await _books.put(book.id, map);
     notifyListeners();
     return book;
   }
@@ -386,6 +450,9 @@ class AppStore extends ChangeNotifier {
     double scrollFraction = 0,
     int charOffset = 0,
     int? totalPages,
+    // الإشعار لكل الواجهة مش لازم مع كل تقليب — القارئ بيحدّث نفسه،
+    // وإشعار عام معناه إعادة بناء التطبيق كله مع كل صفحة.
+    bool notify = true,
   }) async {
     final m = _books.get(bookId);
     if (m == null) return;
@@ -408,7 +475,7 @@ class AppStore extends ChangeNotifier {
         await _books.put(bookId, map);
       }
     }
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   /// تحديث عدد صفحات الكتاب بعد التقسيم/الرندر + تحديث الفصول.
@@ -534,7 +601,15 @@ class AppStore extends ChangeNotifier {
   /// الـ flush قبل المسح مهم: كتابات سابقة معلّقة (من زون اختبار وهمي)
   /// لازم تتثبت الأول، وإلا سلسلة كتابة Hive بتفضل مستنية.
   Future<void> clearAll() async {
-    for (final b in [_books, _pdfs, _bookmarks, _settings, _stats, _thumbs]) {
+    for (final b in [
+      _books,
+      _pdfs,
+      _bookmarks,
+      _settings,
+      _stats,
+      _thumbs,
+      _progress
+    ]) {
       await b.flush();
       await b.clear();
     }
@@ -557,6 +632,10 @@ class AppStore extends ChangeNotifier {
           .toList(),
       'stats': Map<String, dynamic>.from(
           _stats.toMap().map((k, v) => MapEntry(k.toString(), v))),
+      // موضع القراءة لكل كتاب (الصفحة/النسبة/موضع الحرف) — كان ناقص
+      // فالنسخة الاحتياطية بتضيّع التقدّم رغم إن الواجهة بتوعد بيه.
+      'progress': _progress.toMap().map((k, v) => MapEntry(
+          k.toString(), Map<String, dynamic>.from(v as Map))),
       // بايتات PDF مشفّرة base64 (قد تكون كبيرة)
       'pdfs': _pdfs.toMap().map((k, v) =>
           MapEntry(k.toString(), base64Encode(v as Uint8List))),
@@ -665,6 +744,35 @@ class AppStore extends ChangeNotifier {
       }
     }
 
+    // تقدّم القراءة: معرّف كتاب → {currentPage, scrollFraction, charOffset,
+    // lastOpenedAt}. التحقق قبل أي كتابة زي باقي الأقسام.
+    final progress = <String, Map<String, dynamic>>{};
+    final progressRaw = data['progress'];
+    if (progressRaw != null) {
+      if (progressRaw is! Map) {
+        throw const BackupFormatException(
+            'مواضع القراءة في النسخة مش بالشكل المتوقع.');
+      }
+      for (final e in progressRaw.entries) {
+        final v = e.value;
+        if (v is! Map) {
+          throw const BackupFormatException(
+              'فيه موضع قراءة في النسخة مش بالشكل المتوقع.');
+        }
+        final m = Map<String, dynamic>.from(v);
+        if (m['currentPage'] is! int || (m['currentPage'] as int) < 1) {
+          throw const BackupFormatException(
+              'فيه موضع قراءة في النسخة ناقص رقم الصفحة.');
+        }
+        final frac = m['scrollFraction'];
+        if (frac != null && frac is! num) {
+          throw const BackupFormatException(
+              'فيه موضع قراءة في النسخة بنسبة تمرير غير صالحة.');
+        }
+        progress[e.key.toString()] = m;
+      }
+    }
+
     final pdfs = <String, Uint8List>{};
     final pdfsRaw = data['pdfs'];
     if (pdfsRaw != null) {
@@ -698,6 +806,9 @@ class AppStore extends ChangeNotifier {
     }
     for (final e in pdfs.entries) {
       await _pdfs.put(e.key, e.value);
+    }
+    for (final e in progress.entries) {
+      await _progress.put(e.key, e.value);
     }
     if (statsRaw is Map) {
       for (final e in statsRaw.entries) {

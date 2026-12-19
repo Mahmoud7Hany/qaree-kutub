@@ -38,7 +38,9 @@ class BookCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = _gradients[book.colorSeed % _gradients.length];
-    final initial = book.title.isNotEmpty ? book.title.trim()[0] : '؟';
+    // عنوان كله مسافات كان بيرمي RangeError هنا (trim بيبقى فاضي).
+    final t = book.title.trim();
+    final initial = t.isEmpty ? '؟' : t[0];
     return Container(
       width: width,
       height: height,

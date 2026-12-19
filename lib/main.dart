@@ -15,6 +15,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'material_icons_subset.dart';
 import 'screens/library_screen.dart';
+import 'screens/lock_screen.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -68,6 +69,8 @@ class _QareeBootState extends State<QareeBoot> {
   // واضحة وزرار إعادة محاولة.
   bool _failed = false;
   bool _booting = false;
+  // قفل التطبيق: بيتفتح مرة واحدة في كل تشغيل لو المستخدم فعّله.
+  bool _unlocked = false;
 
   @override
   void initState() {
@@ -101,6 +104,12 @@ class _QareeBootState extends State<QareeBoot> {
     if (store == null) {
       if (_failed) return _BootFailed(onRetry: _boot);
       return const _BootSplash();
+    }
+    if (store.lockEnabled && !_unlocked) {
+      return LockScreen(
+        store: store,
+        onUnlocked: () => setState(() => _unlocked = true),
+      );
     }
     return MyApp(store: store);
   }

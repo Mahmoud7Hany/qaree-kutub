@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -130,9 +131,138 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (step2 != true || !mounted) return;
-    // بيمسح IndexedDB + localStorage + الكاش + الـservice worker وبعدها
-    // reload من الشبكة، فالتطبيق يبدأ من الأول.
+    // مسح فعلي لتخزين التطبيق على كل المنصات (كان على أندرويد مابيمسحش
+    // حاجة خالص)، وبعدها على الويب reload من الشبكة كمان.
+    await store.clearAll();
     hardResetApp();
+    if (!kIsWeb && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('اتمسحت كل بيانات التطبيق',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    }
+  }
+
+  /// تفعيل القفل: رقم ٤ خانات + تأكيده.
+  Future<void> _setPinDialog() async {
+    final p1 = TextEditingController();
+    final p2 = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('رقم سري للتطبيق',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: p1,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              textDirection: TextDirection.rtl,
+              decoration: const InputDecoration(
+                  labelText: 'الرقم (٤ خانات على الأقل)',
+                  labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
+            ),
+            TextField(
+              controller: p2,
+              keyboardType: TextInputType.number,
+              obscureText: true,
+              maxLength: 6,
+              textDirection: TextDirection.rtl,
+              decoration: const InputDecoration(
+                  labelText: 'تأكيد الرقم',
+                  labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('تفعيل',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) {
+      p1.dispose();
+      p2.dispose();
+      return;
+    }
+    final a = p1.text.trim();
+    final b = p2.text.trim();
+    p1.dispose();
+    p2.dispose();
+    if (a.length < 4 || a != b) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('الرقم لازم ٤ خانات على الأقل ويتطابق في الخانتين',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
+    await store.setLockPin(a);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('اتفعّل قفل التطبيق',
+          style: TextStyle(fontFamily: 'NotoKufiArabic')),
+    ));
+  }
+
+  /// إيقاف القفل: لازم الرقم الحالي.
+  Future<void> _clearPinDialog() async {
+    final c = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إيقاف القفل',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 6,
+          textDirection: TextDirection.rtl,
+          decoration: const InputDecoration(
+              labelText: 'الرقم الحالي',
+              labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('إيقاف',
+                style: TextStyle(fontFamily: 'NotoKufiArabic')),
+          ),
+        ],
+      ),
+    );
+    final pin = c.text.trim();
+    c.dispose();
+    if (ok != true) return;
+    if (!store.checkLockPin(pin)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('الرقم غلط',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
+    await store.disableLock();
   }
 
   Future<void> _export() async {
@@ -332,6 +462,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onChanged: (v) =>
                             store.themeKey = v ?? 'day',
                       ),
+                    ),
+                    SwitchListTile(
+                      title: const Text('قفل التطبيق برقم سري',
+                          style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                      subtitle: const Text(
+                          'يطلب الرقم كل ما تفتح التطبيق. البصمة محتاجة دعم من النظام وبتتضاف لاحقًا.',
+                          style: TextStyle(
+                              fontFamily: 'NotoKufiArabic', fontSize: 12)),
+                      value: store.lockEnabled,
+                      activeColor: colors.primary,
+                      onChanged: (v) async {
+                        if (v) {
+                          await _setPinDialog();
+                        } else {
+                          await _clearPinDialog();
+                        }
+                      },
                     ),
                     SwitchListTile(
                       title: const Text('اتجاه التقليب عربي (يمين ← شمال)',

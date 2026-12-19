@@ -294,4 +294,45 @@ void main() {
     expect(saved.chapters[1].charOffset, 13);
     expect(saved.author, 'مؤلف');
   });
+
+  test('النسخة الاحتياطية بتحافظ على موضع القراءة', () async {
+    final b = await store.addTextBook(title: 'كتاب التقدم', text: 'نص ' * 400);
+    await store.saveProgress(b.id, page: 7, scrollFraction: 0.4, charOffset: 42);
+    final json = store.exportJson();
+    expect(json.contains('progress'), true);
+
+    final tmp2 = await Directory.systemTemp.createTemp('qaree-test2-');
+    final store2 = AppStore();
+    await store2.initForTest(tmp2.path);
+    await store2.importJson(json);
+    final restored = store2.bookById(b.id)!;
+    expect(restored.currentPage, 7);
+    expect(restored.scrollFraction, 0.4);
+    expect(restored.charOffset, 42);
+    await Hive.close();
+    await tmp2.delete(recursive: true);
+    // نعيد فتح المخزن الأصلي للاختبارات اللي بعده
+    store = AppStore();
+    await store.initForTest(tmp.path);
+  });
+
+  test('نسخة فيها PDF كبير التطبيق نفسه يقبلها', () async {
+    // ١٦ ميجا PDF → base64 حوالي ٢٢ ميجا: أكبر من الحد القديم (٢٠).
+    final bytes = Uint8List(16 * 1024 * 1024);
+    final b = await store.addPdfBook(
+        title: 'كتاب كبير', bytes: bytes, totalPages: 2);
+    await store.saveProgress(b.id, page: 1);
+    final json = store.exportJson();
+    expect(json.length < AppStore.maxBackupBytes, true);
+    final tmp2 = await Directory.systemTemp.createTemp('qaree-test3-');
+    final store2 = AppStore();
+    await store2.initForTest(tmp2.path);
+    final res = await store2.importJson(json);
+    expect(res.$1, 1);
+    expect(store2.pdfBytesOf(b.id)!.length, bytes.length);
+    await Hive.close();
+    await tmp2.delete(recursive: true);
+    store = AppStore();
+    await store.initForTest(tmp.path);
+  });
 }

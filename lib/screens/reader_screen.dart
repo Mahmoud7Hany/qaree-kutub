@@ -65,6 +65,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Pagination? _pagination;
   Size? _pageSize; // مقاس صندوق الصفحة النصية (لإعادة التقسيم)
   double _lastFontScale = 1;
+  double _lastTextScale = 1;
 
   PdfDocument? _pdfDoc;
   // طبقة نص PDF (ويب): مفتاح مستند pdf.js + نص كل صفحة عند الطلب.
@@ -165,7 +166,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_page < 1) _page = 1; // مفيش صفحة صفر
     _scrollFrac = _book?.scrollFraction ?? 0;
     _resumedPage = _page;
-    _chromeVisible = !store.focusMode;
+    // وضع التركيز إعداد للقراءة، مش حالة ابتدائية: الكتاب لازم يفتح
+    // بأشرطته وزرار الرجوع، والمستخدم هو اللي يخفيها بضغطة.
+    _chromeVisible = true;
     _pageCtrl = PageController(initialPage: _page - 1);
     _lastFontScale = store.fontScale;
     _initDoc();
@@ -301,7 +304,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
-  void _saveProgressNow() {
+  void _saveProgressNow({bool notify = true}) {
     final book = _book;
     if (book == null) return;
     final charOffset = _pagination != null && _page - 1 < _pagination!.pageStartOffsets.length
@@ -318,6 +321,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       scrollFraction: _scrollFrac,
       charOffset: charOffset,
       totalPages: total,
+      notify: notify,
     );
   }
 
@@ -1037,10 +1041,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _pageSize != null && (_pageSize!.width - size.width).abs() < 1;
     final smallHeight =
         _pageSize != null && (size.height - _pageSize!.height).abs() < 120;
+    final scaler = MediaQuery.textScalerOf(context);
     if (_pagination != null &&
         sameWidth &&
         smallHeight &&
-        _lastFontScale == store.fontScale) {
+        _lastFontScale == store.fontScale &&
+        _lastTextScale == scaler.scale(1)) {
       return;
     }
     final isRtl = directionOf(_text) == TextDirection.rtl;
@@ -1050,7 +1056,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
       height: h,
       fontSize: store.baseFontSize,
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+      // نفس تكبير خط النظام اللي بيتحسب بيه الرسم — من غيره النص بيتقص.
+      textScaler: scaler,
     );
+    _lastTextScale = scaler.scale(1);
+    // الهيدر بيتبني قبل التقسيم في أول فريم، فكان بيفضل «صفحة ١ من ١».
+    if (pag.count != _totalPages) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_disposed) setState(() {});
+      });
+    }
     // بداية الصفحة اللي القارئ واقف عليها فعلاً، مش الموضع المحفوظ (ممكن
     // يكون أقدم). من غيره، لما شريط عنوان المتصفح يختفي مع اللمس ويتغيّر
     // الارتفاع، إعادة التقسيم كانت بتزحزح بداية الصفحة تحت القارئ.
@@ -1720,7 +1735,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _pagesTurned++;
       }
       _scrollFrac = total > 1 ? (_page - 1) / (total - 1) : 0;
-      _saveProgressNow();
+      _saveProgressNow(notify: false);
       if (mounted) setState(() {});
     }
     return false;

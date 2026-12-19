@@ -1,4 +1,5 @@
 // اختبارات: الأرقام العربية + تقسيم النص إلى صفحات + حدود الجملة.
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qaree_kutub/arabic.dart';
 import 'package:qaree_kutub/pagination.dart';
@@ -58,5 +59,20 @@ void main() {
     expect(joined.length, greaterThan(text.length * 0.9),
         reason: 'نص ضايع في التقسيم');
     expect(joined.contains('عالم المعرفة'), true);
+  });
+
+  test('التقسيم بيحترم تكبير خط النظام', () {
+    const unit = 'القراءة رحلة داخل العقل. ';
+    final text = unit * 400;
+    final normal = paginateText(text,
+        width: 320, height: 640, fontSize: 18);
+    final scaled = paginateText(text,
+        width: 320, height: 640, fontSize: 18,
+        textScaler: TextScaler.linear(2));
+    // نفس النص بحجم مضاعف لازم يطلع صفحات أكتر بكتير (كان بيتجاهل التكبير
+    // فالنص بيتقص في آخر الصفحة).
+    expect(scaled.count > normal.count, true);
+    expect(scaled.pages.join('').replaceAll('\n', '').length >=
+        text.replaceAll(' ', '').length - 200, true);
   });
 }

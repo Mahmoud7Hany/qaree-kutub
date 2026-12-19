@@ -221,31 +221,49 @@
       } catch (e) { return false; }
     };
     window.__qareeHardReset = function () {
+      // نمسح بيانات التطبيق ده بس — مش كل قواعد IndexedDB ولا localStorage
+      // بتاع النطاق كله (كان بيمسح بيانات تطبيقات تانية على نفس النطاق).
       var jobs = [];
+      var dbNames = ['books', 'bookmarks', 'settings', 'pdfs', 'stats',
+                     'thumbs', 'progress'];
       try {
         if (window.indexedDB) {
-          var names = ['books', 'bookmarks', 'settings', 'pdfs', 'stats', 'thumbs'];
-          if (indexedDB.databases) {
-            jobs.push(indexedDB.databases().then(function (list) {
-              list.forEach(function (d) { if (d && d.name) indexedDB.deleteDatabase(d.name); });
-            }).catch(function () {}));
-          }
-          names.forEach(function (n) { try { indexedDB.deleteDatabase(n); } catch (e) {} });
+          dbNames.forEach(function (n) {
+            try { indexedDB.deleteDatabase(n); } catch (e) {}
+            try { indexedDB.deleteDatabase('hive_' + n); } catch (e) {}
+          });
         }
       } catch (e) {}
-      try { localStorage.clear(); } catch (e) {}
-      try { sessionStorage.clear(); } catch (e) {}
+      // localStorage/sessionStorage: مفاتيح التطبيق بس (بادئة qaree/hive).
       try {
-        if (window.caches) {
+        [localStorage, sessionStorage].forEach(function (st) {
+          var keys = [];
+          for (var i = 0; i < st.length; i++) {
+            var k = st.key(i);
+            if (k && (k.indexOf('qaree') === 0 || k.indexOf('hive') === 0)) {
+              keys.push(k);
+            }
+          }
+          keys.forEach(function (k) { try { st.removeItem(k); } catch (e) {} });
+        });
+      } catch (e) {}
+      // الكاش والـservice worker بتاع التطبيق ده بس (حسب الـscope).
+      try {
+        if (window.caches && caches.keys) {
           jobs.push(caches.keys().then(function (ks) {
-            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+            return Promise.all(ks.filter(function (k) {
+              return k.indexOf('qaree') >= 0;
+            }).map(function (k) { return caches.delete(k); }));
           }).catch(function () {}));
         }
       } catch (e) {}
       try {
         if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
           jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+            return Promise.all(rs.filter(function (r) {
+              var sc = (r.scope || '') + '';
+              return sc.indexOf('qaree-kutub') >= 0;
+            }).map(function (r) { return r.unregister(); }));
           }).catch(function () {}));
         }
       } catch (e) {}
