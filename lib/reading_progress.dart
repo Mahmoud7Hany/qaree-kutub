@@ -20,3 +20,13 @@ int remainingPagesOf({required int total, required int currentPage}) {
   final t = total < 1 ? 1 : total;
   return (t - currentPage).clamp(0, t);
 }
+
+/// عدد صفحات الـPDF: مستند الـPDF المفتوح هو الحقيقة، والمحفوظ بيُستخدم
+/// بس قبل ما المستند يفتح (أول فريم) أو لو فشل. قبل كده كان القارئ
+/// بيبني العدّاد والمتبقي وقائمة الصفحات من الرقم المحفوظ، ولو الرقم ده
+/// اختلف عن المستند (٣١٠ محفوظ مقابل ٣٦٠ في الملف) الشاشة كانت بتقول
+/// رقمين مختلفين وآخر صفحات ما كانتش بتتعرض.
+int pdfTotalPages({required int? docPages, required int savedTotal}) {
+  if (docPages != null && docPages > 0) return docPages;
+  return savedTotal < 1 ? 1 : savedTotal;
+}

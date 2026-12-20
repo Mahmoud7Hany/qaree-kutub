@@ -129,10 +129,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// اتقسم قبل كده بخط أكبر (٢٥ صفحة) وبعدين اتقسم ٢٤، الرقم القديم كان
   /// بيفضل غالب والصفحة الأخيرة تقول «فاضل ١» وهي آخر صفحة فعلاً.
   /// المحفوظ بيُستخدم بس قبل ما التقسيم يخلص (أول فريم).
-  int get _totalPages => effectiveTotalPages(
+  int get _totalPages {
+    // في الـPDF المستند المفتوح هو مصدر الحقيقة الوحيد للعدد: الهيدر
+    // والمتبقي والنسبة وقائمة الصفحات كلهم بيقروا من الرقم ده، عشان
+    // مايبقاش فيه رقمين مختلفين على نفس الشاشة.
+    if (_book?.kind == 'pdf') {
+      return pdfTotalPages(
+        docPages: _pdfDoc?.pagesCount,
         savedTotal: _book?.totalPages ?? 1,
-        paginationCount: _pagination?.count ?? 0,
       );
+    }
+    return effectiveTotalPages(
+      savedTotal: _book?.totalPages ?? 1,
+      paginationCount: _pagination?.count ?? 0,
+    );
+  }
   double _scrollFrac = 0;
   // موضع آخر ضغط على النص بإحداثيات الشاشة — بار التحديد بتاعنا بيتثبت عليه.
   Offset? _pressGlobal;
@@ -329,9 +340,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
         : book.charOffset;
     // عدد الصفحات الحقيقي من التقسيم الحالي — book.totalPages ممكن يكون
     // لسه القيمة القديمة (١) فكان بيتمسح بيه العدد الصحيح بعد الحفظ.
-    final total = (_pagination?.count ?? 0) > 0
-        ? _pagination!.count
-        : _book!.totalPages;
+    final total = book.kind == 'pdf'
+        ? pdfTotalPages(docPages: _pdfDoc?.pagesCount, savedTotal: book.totalPages)
+        : ((_pagination?.count ?? 0) > 0
+            ? _pagination!.count
+            : _book!.totalPages);
     store.saveProgress(
       book.id,
       page: _page < 1 ? 1 : _page,
@@ -1979,7 +1992,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       controller: _pageCtrl,
       reverse: store.flipFromRight,
       onPageChanged: _onPageChanged,
-      itemCount: book.totalPages,
+      // نفس مصدر الحقيقة: عدد صفحات المستند المفتوح، مش الرقم المحفوظ.
+      itemCount: pdfTotalPages(
+          docPages: _pdfDoc?.pagesCount, savedTotal: book.totalPages),
       itemBuilder: (context, index) => _flipWrapper(
         index: index,
         child: _pdfPageView(colors, book, index + 1, zoom),
@@ -2737,7 +2752,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_pdfDoc == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    final total = book.totalPages < 1 ? 1 : book.totalPages;
+    // عدد صفحات المستند مش الرقم المحفوظ — وإلا آخر صفحات الـPDF ما كانتش
+    // بتتعرض أصلاً (itemCount كان بيقف عند الرقم القديم).
+    final total = pdfTotalPages(
+        docPages: _pdfDoc?.pagesCount, savedTotal: book.totalPages);
     return LayoutBuilder(
       builder: (context, cons) {
         // في الوضع المتصل مفيش PageView بيحدّد ارتفاع الصفحة، وكل محتوى
