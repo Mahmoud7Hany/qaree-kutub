@@ -812,16 +812,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Future<void> _openChapters(QareeColors colors, Book book) async {
     // نستخدم الفصول المحسوبة حالياً (بأرقام صفحاتها الحقيقية) لو موجودة.
     final live = _pagination;
-    final chapters = book.chapters.map((c) {
-      if (live == null) return c;
-      // pageOfOffset بترجع -1 لو الموضع مش جوه أي صفحة — بنقصّها لصفحة ١
-      // بدل ما الفهرس يقول «صفحة ٠».
-      return Chapter(
-        title: c.title,
-        startPage: (live.pageOfOffset(c.charOffset) + 1).clamp(1, live.count),
-        charOffset: c.charOffset,
-      );
-    }).toList();
+    // رقم صفحة الفصل: من التقسيم الحالي لو جاهز، وإلا من المحفوظ — وفي
+    // الحالتين ممنوع يقل عن ١. (pageOfOffset بترجع -1 لو الموضع وقع قبل
+    // أول صفحة، والفصول المخزّنة قبل الإصلاح كان فيها ٠.)
+    int pageOf(Chapter c) {
+      final p = live != null
+          ? live.pageOfOffset(c.charOffset) + 1
+          : c.startPage;
+      return p < 1 ? 1 : p;
+    }
+
+    final chapters = book.chapters
+        .map((c) => Chapter(
+              title: c.title,
+              startPage: pageOf(c),
+              charOffset: c.charOffset,
+            ))
+        .toList();
 
     await showModalBottomSheet<void>(
       context: context,
@@ -865,7 +872,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             fontFamily: 'NotoKufiArabic', color: colors.text),
                       ),
                       subtitle: Text(
-                        'صفحة ${arDigits(ch.startPage < 1 ? 1 : ch.startPage)}',
+                        'صفحة ${arDigits(ch.startPage)}',
                         style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             fontSize: 12,
@@ -873,7 +880,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                       onTap: () {
                         Navigator.of(ctx).pop();
-                        _goToPage(ch.startPage < 1 ? 1 : ch.startPage);
+                        _goToPage(ch.startPage);
                       },
                     );
                   },
