@@ -36,7 +36,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// هل نعرض تقدّم للكتاب؟ الموضع المخزّن كفاية حتى لو مقاس الصفحة اتغير
   /// (بعد استيراد نسخة على جهاز تاني مثلًا) — قبل كده كل الكروت كانت
   /// بتقول «—» لحد ما تفتح كل كتاب مرة.
-  bool _hasProgress(Book b) => _layoutOk(b) || b.totalPages > 1;
+  /// التقدّم المعروض بييجي من الموضع المخزّن (صفحة/نسبة/موضع حرف) — مش من
+  /// عدد صفحات محسوب للمقاس الحالي. قبل كده أي تغيير مقاس (أو استيراد على
+  /// جهاز تاني) كان بيرجّع الكروت لـ«افتح الكتاب عشان النسبة تتحسب».
+  bool _hasProgress(Book b) =>
+      _layoutOk(b) || b.totalPages > 1 || b.currentPage > 1 || b.charOffset > 0;
 
   bool _searching = false;
   String _query = '';

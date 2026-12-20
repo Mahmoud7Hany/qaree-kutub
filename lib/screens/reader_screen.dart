@@ -722,11 +722,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Widget _topBar(QareeColors colors, Book book, int pageNoArg, int totalArg) {
-    // الهيدر والفوتر بيقروا نفس الحالة لحظة بناء كل واحد فيهم، عشان
-    // مايبقاش واحد منهم شايل رقم من فريم قديم (كان بيحصل مع EPUB متخزّن:
-    // الهيدر «صفحة ٢ من ٥» والفوتر «فاضل ١» في نفس اللحظة).
-    final total = _totalPages;
-    final pageNo = _page.clamp(1, total);
+    // الهيدر والفوتر بياخدوا نفس اللقطة من build() (pageNo/total) بدل ما
+    // يقروا الحالة كل واحد لوحده — ده اللي كان بيخلي الهيدر «١٠ من ٢٥»
+    // والفوتر «فاضل ١٠» في نفس الصفحة.
+    final total = totalArg < 1 ? 1 : totalArg;
+    final pageNo = pageNoArg.clamp(1, total);
     // علامة الصفحة لازم تبان في الهيدر: أيقونة مليانة لو الصفحة دي معلّمة.
     final hasMark = store.bookmarksOnPage(book.id, pageNo).isNotEmpty;
     return SafeArea(
@@ -798,9 +798,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
               tooltip: 'شكل الصفحة',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 38, height: 40),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 40),
               onPressed: _openShapeSheet,
             ),
+            // فراغ واضح بين «Aa» وزر العلامة: كانوا لازقين والضغط بينهم
+            // كان بيوقع على العلامة بدل شيت شكل الصفحة.
+            const SizedBox(width: 8),
             // زر «علّم الصفحة» بقى شكله مختلف عن زر قائمة العلامات — كانوا
             // أيقونتين متشابهين جنب بعض، والضغط على واحدة كان بيبان كأن
             // التاني هو اللي اشتغل.
@@ -810,9 +813,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
               tooltip: hasMark ? 'الصفحة معلّمة' : 'علّم الصفحة',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 38, height: 40),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 40),
               onPressed: () => _addBookmarkHere(),
             ),
+            const SizedBox(width: 8),
             PopupMenuButton<String>(
               icon: const Icon(Icons.list_alt_rounded),
               tooltip: 'أدوات الكتاب',
@@ -1089,9 +1093,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Widget _bottomBar(QareeColors colors, Book book, int pageNoArg, int totalArg,
       double progressArg) {
-    final total = _totalPages;
-    final pageNo = _page.clamp(1, total);
-    final progress = pageNo / total;
+    // نفس لقطة الهيدر بالحرف — مصدر واحد للصفحة والنسبة والمتبقي.
+    final total = totalArg < 1 ? 1 : totalArg;
+    final pageNo = pageNoArg.clamp(1, total);
+    final progress = progressArg;
     return SafeArea(
       top: false,
       child: Container(
@@ -2064,6 +2069,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
       // ملاحظة: الضغطة العادية مش هنا — الـListener تحت بياخدها، ولو
       // سيبنا onTap هنا كمان الضغطة كانت بتتقلب مرتين فمفيش حاجة بتتغير.
       builder: (pageCtx) => GestureDetector(
+      // تقليب PDF بالسحب: إيماءة أفقية صريحة بدل ما نعتمد على الـPageView
+      // (السحب كان بيضيع جوه InteractiveViewer). سحبة واحدة = صفحة واحدة،
+      // والاتجاه من نفس إعداد التقليب بتاع المستخدم.
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        // نفس اتجاه وضع النص: في العربي السحب لليسار = الصفحة التالية.
+        if (v < -80) {
+          store.flipFromRight ? _nextPage() : _prevPage();
+        } else if (v > 80) {
+          store.flipFromRight ? _prevPage() : _nextPage();
+        }
+      },
       onLongPressStart: (d) {
         // على صفحة فيها نص: الضغطة الطويلة تختار السطر اللي تحت الإصبع
         // (التحديد بالسحب بالفأرة بيشتغل كمان، وده للموبايل).
