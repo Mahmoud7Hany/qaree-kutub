@@ -226,7 +226,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => _openAdd(context, 0),
                       icon: const Icon(Icons.picture_as_pdf, size: 20),
-                      label: const Text('ضيف كتاب'),
+                      label: const PlainText('ضيف كتاب'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -234,7 +234,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () => _openAdd(context, 1),
                       icon: const Icon(Icons.text_fields, size: 20),
-                      label: const Text('كتاب من نص'),
+                      label: const PlainText('كتاب من نص'),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(52),
                         foregroundColor: colors.primary,
@@ -272,7 +272,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             Icon(Icons.menu_book_rounded,
                 size: 72, color: colors.primary.withOpacity(0.5)),
             const SizedBox(height: 16),
-            Text(
+            PlainText(
               'مكتبتك فاضية لسه',
               style: TextStyle(
                 fontFamily: 'NotoKufiArabic',
@@ -282,7 +282,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+            PlainText(
               'ضيف أول كتاب PDF أو EPUB، أو حوّل نصاً لكتاب وابدأ القراءة',
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -305,7 +305,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 _openReader(context, book);
               },
               icon: const Icon(Icons.auto_stories),
-              label: const Text('جرّب بكتاب نص تجريبي'),
+              label: const PlainText('جرّب بكتاب نص تجريبي'),
             ),
           ],
         ),
@@ -345,7 +345,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      PlainText(
                         book.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -358,7 +358,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
+                      PlainText(
                         _layoutOk(book) ? bookStatusLine(book) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
@@ -369,7 +369,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       const SizedBox(height: 8),
                       ProgressBar(fraction: _layoutOk(book) ? book.progress : 0),
                       const SizedBox(height: 4),
-                      Text(
+                      PlainText(
                         _layoutOk(book) ? arPercent(book.progress) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
@@ -503,7 +503,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ],
                     ),
-                    Text(
+                    PlainText(
                       book.author.isEmpty ? '—' : book.author,
                       style: TextStyle(
                         fontFamily: 'NotoKufiArabic',
@@ -518,7 +518,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        Text(
+                        PlainText(
                           _layoutOk(book)
                               ? '${arPercent(book.progress)} · فاضل ${arDigits(book.remainingPages)} صفحة'
                               : 'افتح الكتاب عشان النسبة تتحسب',

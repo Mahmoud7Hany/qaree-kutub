@@ -208,3 +208,42 @@ class ProgressBar extends StatelessWidget {
 /// سطر معلومات صغير: «صفحة ٤٧ من ١١٢ · فاضل ٦٥ صفحة».
 String bookStatusLine(Book b) =>
     'صفحة ${arDigits(b.currentPage)} من ${arDigits(b.totalPages)} · فاضل ${arDigits(b.remainingPages)} صفحة';
+
+
+/// نص للعرض فقط — مش بيدخل في الـhit-test.
+///
+/// سبب الوجود: `RenderParagraph.hitTestChildren` بيرمي
+/// `ArgumentError: Invalid argument: <double>` على نصوص معينة (جوّه
+/// Flutter 3.24.5) فالضغطة اللي بتقع على النص بتضيع. النص عمره ما محتاج
+/// يستقبل ضغطات بنفسه — الحاوية (زر/كارت/صف) هي اللي بتستقبلها — فبنلفّه
+/// بـIgnorePointer وخلاص.
+class PlainText extends StatelessWidget {
+  final String data;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final int? maxLines;
+  final bool softWrap;
+  final TextOverflow? overflow;
+
+  const PlainText(
+    this.data, {
+    super.key,
+    this.style,
+    this.textAlign,
+    this.maxLines,
+    this.softWrap = true,
+    this.overflow,
+  });
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: Text(
+          data,
+          style: style,
+          textAlign: textAlign,
+          maxLines: maxLines,
+          softWrap: softWrap,
+          overflow: overflow,
+        ),
+      );
+}

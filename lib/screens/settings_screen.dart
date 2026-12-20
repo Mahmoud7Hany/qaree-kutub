@@ -14,6 +14,7 @@ import '../arabic.dart';
 import '../save_text_stub.dart'
     if (dart.library.js_interop) '../save_text_web.dart';
 import '../store.dart';
+import '../widgets/common.dart';
 import '../theme.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -577,9 +578,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     SwitchListTile(
-                      title: const Text('قفل التطبيق برقم سري',
+                      title: const PlainText('قفل التطبيق برقم سري',
                           style: TextStyle(fontFamily: 'NotoKufiArabic')),
-                      subtitle: const Text(
+                      subtitle: const PlainText(
                           'يطلب الرقم كل ما تفتح التطبيق. البصمة محتاجة دعم من النظام وبتتضاف لاحقًا.',
                           style: TextStyle(
                               fontFamily: 'NotoKufiArabic', fontSize: 12)),
@@ -594,7 +595,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     ),
                     SwitchListTile(
-                      title: const Text('اتجاه التقليب عربي (يمين ← شمال)',
+                      title: const PlainText('اتجاه التقليب عربي (يمين ← شمال)',
                           style: TextStyle(fontFamily: 'NotoKufiArabic')),
                       value: store.flipFromRight,
                       activeColor: colors.primary,
@@ -752,7 +753,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _stat(QareeColors colors, String label, String value) => Column(
         children: [
-          Text(
+          PlainText(
             value,
             style: TextStyle(
               fontFamily: 'NotoKufiArabic',
@@ -761,7 +762,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               color: colors.primary,
             ),
           ),
-          Text(
+          PlainText(
             label,
             style: TextStyle(
               fontFamily: 'NotoKufiArabic',

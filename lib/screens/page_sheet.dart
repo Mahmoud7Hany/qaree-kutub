@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../arabic.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
 
 class PageShapeSheet extends StatelessWidget {
   final AppStore store;
@@ -60,8 +61,7 @@ class PageShapeSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   // ---- حجم الخط ----
-                  Text('حجم الخط',
-                      style: _labelStyle(colors)),
+                  PlainText('حجم الخط', style: _labelStyle(colors)),
                   const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -73,7 +73,7 @@ class PageShapeSheet extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        Text(
+                        PlainText(
                           'معاينة الخط',
                           style: TextStyle(
                             fontFamily: 'NotoNaskhArabic',
@@ -121,7 +121,7 @@ class PageShapeSheet extends StatelessWidget {
                               },
                             ),
                             const SizedBox(width: 8),
-                            Text(
+                            PlainText(
                               arDigits('$pct٪'),
                               style: TextStyle(
                                 fontFamily: 'NotoKufiArabic',
@@ -147,7 +147,7 @@ class PageShapeSheet extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('سطوع الشاشة', style: _labelStyle(colors)),
+                      PlainText('سطوع الشاشة', style: _labelStyle(colors)),
                       Text(
                         store.brightness < 0
                             ? 'تلقائي'
@@ -197,7 +197,7 @@ class PageShapeSheet extends StatelessWidget {
                   // في وضع PDF مفيش سمة: صفحة الملف بترسم بلونها هي، فكانت
                   // الشرائح شغالة شكلاً ومابتغيّرش حاجة.
                   if (!isPdf) ...[
-                  Text('السمة', style: _labelStyle(colors)),
+                  PlainText('السمة', style: _labelStyle(colors)),
                   const SizedBox(height: 8),
                   Row(
                     children: AppTheme.values.map((t) {
@@ -206,7 +206,7 @@ class PageShapeSheet extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: ChoiceChip(
-                            label: Text(t.label),
+                            label: PlainText(t.label),
                             selected: selected,
                             selectedColor: colors.primary,
                             labelStyle: TextStyle(
@@ -231,7 +231,7 @@ class PageShapeSheet extends StatelessWidget {
                   ],
                   const SizedBox(height: 16),
                   // ---- شكل الصفحة ----
-                  Text('شكل الصفحة', style: _labelStyle(colors)),
+                  PlainText('شكل الصفحة', style: _labelStyle(colors)),
                   const SizedBox(height: 8),
                   // Chips بحجم المحتوى (Wrap) — الـ Row مع Expanded كان
                   // يقصّ نص «ملاءمة العرض» لمربع (العرض المتاح أقل من
@@ -246,7 +246,7 @@ class PageShapeSheet extends StatelessWidget {
                     ].map((e) {
                       final selected = store.fitMode == e.$1;
                       return ChoiceChip(
-                        label: Text(e.$2),
+                        label: PlainText(e.$2),
                         selected: selected,
                         selectedColor: colors.primary,
                         labelStyle: TextStyle(
@@ -260,7 +260,7 @@ class PageShapeSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   // ---- اتجاه التقليب ----
-                  Text('اتجاه التقليب', style: _labelStyle(colors)),
+                  PlainText('اتجاه التقليب', style: _labelStyle(colors)),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -271,7 +271,7 @@ class PageShapeSheet extends StatelessWidget {
                     ].map((e) {
                       final selected = store.flipDirection == e.$1;
                       return ChoiceChip(
-                        label: Text(e.$2),
+                        label: PlainText(e.$2),
                         selected: selected,
                         selectedColor: colors.primary,
                         labelStyle: TextStyle(
@@ -288,7 +288,7 @@ class PageShapeSheet extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('سرعة تقليب الصفحة', style: _labelStyle(colors)),
+                      PlainText('سرعة تقليب الصفحة', style: _labelStyle(colors)),
                       Text(
                         store.flipAnimationOff
                             ? 'فوري (بلا أنيميشن)'
@@ -312,8 +312,8 @@ class PageShapeSheet extends StatelessWidget {
                   const SizedBox(height: 8),
                   // ---- التوجلز ----
                   SwitchListTile(
-                    title: Text('وضع التركيز', style: _labelStyle(colors)),
-                    subtitle: const Text(
+                    title: PlainText('وضع التركيز', style: _labelStyle(colors)),
+                    subtitle: const PlainText(
                       'يخفي الأزرار والأشرطة — ضغطة على الصفحة ترجعهم',
                       style: TextStyle(fontFamily: 'NotoKufiArabic'),
                     ),
@@ -323,8 +323,8 @@ class PageShapeSheet extends StatelessWidget {
                   ),
                   SwitchListTile(
                     title:
-                        Text('الشاشة تفضل صاحية', style: _labelStyle(colors)),
-                    subtitle: const Text(
+                        PlainText('الشاشة تفضل صاحية', style: _labelStyle(colors)),
+                    subtitle: const PlainText(
                       'تمنع قفل الشاشة أثناء القراءة',
                       style: TextStyle(fontFamily: 'NotoKufiArabic'),
                     ),
@@ -386,7 +386,7 @@ class PageShapeSheet extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           color: colors.card,
         ),
-        child: Text(
+        child: PlainText(
           label,
           style: TextStyle(
             fontFamily: 'NotoKufiArabic',
