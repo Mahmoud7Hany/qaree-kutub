@@ -145,77 +145,119 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   /// تفعيل القفل: رقم ٤ خانات + تأكيده.
+  ///
+  /// النسخة القديمة كانت بتقفل النافذة وبعدين تتحقق بره، وبتعمل dispose
+  /// للكنترولرز فوراً ولسه الـTextField على الشاشة وقت أنيميشن الخروج —
+  /// ده كان بيرمي استثناء ويسيب النافذة مفتوحة من غير أي رسالة. دلوقتي
+  /// التحقق والحفظ جوه النافذة نفسها، والرسالة بتظهر جواها، ومابنقفلش
+  /// النافذة غير لما الرقم يتحفظ فعلاً.
   Future<void> _setPinDialog() async {
     final p1 = TextEditingController();
     final p2 = TextEditingController();
-    final ok = await showDialog<bool>(
+    final err = ValueNotifier<String?>(null);
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('رقم سري للتطبيق',
-            style: TextStyle(fontFamily: 'NotoKufiArabic')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: p1,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              maxLength: 6,
-              textDirection: TextDirection.rtl,
-              decoration: const InputDecoration(
-                  labelText: 'الرقم (٤ خانات على الأقل)',
-                  labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
-            ),
-            TextField(
-              controller: p2,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              maxLength: 6,
-              textDirection: TextDirection.rtl,
-              decoration: const InputDecoration(
-                  labelText: 'تأكيد الرقم',
-                  labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء',
+      builder: (ctx) {
+        Future<void> submit(StateSetter setLocal) async {
+          final a = p1.text.trim();
+          final b = p2.text.trim();
+          if (a.length < 4) {
+            setLocal(() => err.value = 'الرقم لازم ٤ خانات على الأقل');
+            return;
+          }
+          if (a != b) {
+            setLocal(() => err.value = 'الرقمين مش متطابقين');
+            return;
+          }
+          final ok = await store.setLockPin(a);
+          if (!ok) {
+            setLocal(() => err.value = 'تعذّر حفظ الرقم — جرّب تاني');
+            return;
+          }
+          if (ctx.mounted) Navigator.of(ctx).pop(true);
+        }
+
+        return StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            // scrollable: النافذة بتتحرك لفوق لما الكيبورد يفتح، فالأزرار
+            // تفضل ظاهرة وقابلة للضغط.
+            scrollable: true,
+            title: const Text('رقم سري للتطبيق',
                 style: TextStyle(fontFamily: 'NotoKufiArabic')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: p1,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  maxLength: 8,
+                  textDirection: TextDirection.rtl,
+                  textInputAction: TextInputAction.next,
+                  // مفيش عدّاد «6/0» لاتيني — رسالة عربية بدله.
+                  buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                  decoration: const InputDecoration(
+                      labelText: 'الرقم (٤ خانات على الأقل)',
+                      labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
+                ),
+                TextField(
+                  controller: p2,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  maxLength: 8,
+                  textDirection: TextDirection.rtl,
+                  textInputAction: TextInputAction.done,
+                  buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                  onSubmitted: (_) => submit(setLocal),
+                  decoration: const InputDecoration(
+                      labelText: 'تأكيد الرقم',
+                      labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
+                ),
+                ValueListenableBuilder<String?>(
+                  valueListenable: err,
+                  builder: (_, v, __) => v == null
+                      ? const SizedBox(height: 8)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(v,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontFamily: 'NotoKufiArabic',
+                                  color: Colors.red,
+                                  fontSize: 13)),
+                        ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('إلغاء',
+                    style: TextStyle(fontFamily: 'NotoKufiArabic')),
+              ),
+              TextButton(
+                onPressed: () => submit(setLocal),
+                child: const Text('تفعيل',
+                    style: TextStyle(fontFamily: 'NotoKufiArabic')),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('تفعيل',
-                style: TextStyle(fontFamily: 'NotoKufiArabic')),
-          ),
-        ],
-      ),
+        );
+      },
     );
-    if (ok != true) {
+    // التنظيف بعد ما النافذة تخرج من الشجرة فعلاً.
+    Future<void>.delayed(const Duration(seconds: 1), () {
       p1.dispose();
       p2.dispose();
-      return;
-    }
-    final a = p1.text.trim();
-    final b = p2.text.trim();
-    p1.dispose();
-    p2.dispose();
-    if (a.length < 4 || a != b) {
-      if (!mounted) return;
+      err.dispose();
+    });
+    if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('الرقم لازم ٤ خانات على الأقل ويتطابق في الخانتين',
+        content: Text('اتفعّل قفل التطبيق — هيتطلب الرقم في كل فتح',
             style: TextStyle(fontFamily: 'NotoKufiArabic')),
       ));
-      return;
     }
-    await store.setLockPin(a);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('اتفعّل قفل التطبيق',
-          style: TextStyle(fontFamily: 'NotoKufiArabic')),
-    ));
   }
 
   /// إيقاف القفل: لازم الرقم الحالي.
@@ -231,8 +273,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           autofocus: true,
           keyboardType: TextInputType.number,
           obscureText: true,
-          maxLength: 6,
+          maxLength: 8,
           textDirection: TextDirection.rtl,
+          buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
           decoration: const InputDecoration(
               labelText: 'الرقم الحالي',
               labelStyle: TextStyle(fontFamily: 'NotoKufiArabic')),
@@ -252,7 +295,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     final pin = c.text.trim();
-    c.dispose();
+    // نفس مشكلة نافذة التفعيل: التنظيف بعد خروج النافذة مش قبلها.
+    Future<void>.delayed(const Duration(seconds: 1), c.dispose);
     if (ok != true) return;
     if (!store.checkLockPin(pin)) {
       if (!mounted) return;
@@ -493,6 +537,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 16),
               _sectionTitle(colors, 'النسخ الاحتياطي'),
+              // توضيح الفرق: النسخة الاحتياطية للاستيراد، وملف الملاحظات
+              // النصي للقراءة والمشاركة — كان الاتنين بيتلخبطوا.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Text(
+                  'النسخة الاحتياطية للاستيراد (JSON) — للقراءة والمشاركة '
+                  'صدّر الملاحظات من شاشة العلامات (TXT).',
+                  style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontSize: 12,
+                      color: colors.muted),
+                ),
+              ),
               Card(
                 child: Column(
                   children: [

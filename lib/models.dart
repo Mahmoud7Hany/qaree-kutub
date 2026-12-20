@@ -5,6 +5,8 @@ library;
 
 import 'dart:convert';
 
+import 'reading_progress.dart';
+
 class Chapter {
   final String title;
   final int startPage; // صفحة البداية (1-based) — تُحسَب بعد التقسيم
@@ -64,7 +66,7 @@ class Book {
       totalPages <= 1 ? 0 : (currentPage + scrollFraction) / totalPages;
 
   int get remainingPages =>
-      (totalPages - currentPage).clamp(0, totalPages);
+      remainingPagesOf(total: totalPages, currentPage: currentPage);
 
   String? get chapterOfPage {
     if (chapters.isEmpty) return null;

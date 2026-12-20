@@ -31,6 +31,7 @@ import '../search_index.dart';
 import '../arabic.dart';
 import '../models.dart';
 import '../pagination.dart';
+import '../reading_progress.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'bookmarks_screen.dart';
@@ -122,15 +123,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final Map<String, TextPainter> _painterCache = {};
   final List<TextPainter> _painterRetired = [];
 
-  /// عدد الصفحات اللي بيتعرض في الواجهة. بناخد الأكبر بين المحفوظ في
-  /// الكتاب والتقسيم الحالي، لأن الكتابة بتتأخر فريم أو اتنين بعد التقسيم
-  /// وكان ممكن تظهر «صفحة ١٤ من ٧».
-  int get _totalPages {
-    final saved = _book?.totalPages ?? 1;
-    final pag = _pagination?.count ?? 0;
-    final t = saved > pag ? saved : pag;
-    return t < 1 ? 1 : t;
-  }
+  /// عدد الصفحات اللي بيتعرض في الواجهة. التقسيم الحالي هو الحقيقة لما
+  /// يكون جاهز: قبل كده كنا بناخد الأكبر بينه وبين المحفوظ، فلو الكتاب
+  /// اتقسم قبل كده بخط أكبر (٢٥ صفحة) وبعدين اتقسم ٢٤، الرقم القديم كان
+  /// بيفضل غالب والصفحة الأخيرة تقول «فاضل ١» وهي آخر صفحة فعلاً.
+  /// المحفوظ بيُستخدم بس قبل ما التقسيم يخلص (أول فريم).
+  int get _totalPages => effectiveTotalPages(
+        savedTotal: _book?.totalPages ?? 1,
+        paginationCount: _pagination?.count ?? 0,
+      );
   double _scrollFrac = 0;
   // موضع آخر ضغط على النص بإحداثيات الشاشة — بار التحديد بتاعنا بيتثبت عليه.
   Offset? _pressGlobal;
@@ -139,6 +140,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _selMenuVisible = false;
   final GlobalKey _readerRootKey = GlobalKey();
   bool _chromeVisible = true;
+  // لحظة فتح الكتاب: أول ٧٠٠ مللي ثانية أي ضغطة على الصفحة مابتخفيش
+  // الأشرطة. كانت الضغطة اللي بتفتح الكتاب (أو ضغطة سريعة بعدها) بتوصل
+  // للصفحة الجديدة في وضع التركيز فتخفي الأشرطة أول فريم.
+  final DateTime _openedAt = DateTime.now();
+  bool get _openGrace =>
+      DateTime.now().difference(_openedAt).inMilliseconds < 700;
   String? _flashBookmarkId;
   int? _resumedPage;
   bool _brightnessOverlay = false; // true = نستخدم طبقة تعتيم بدل API النظام
@@ -676,35 +683,52 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ),
         child: Row(
           children: [
+            // سهم الرجوع: أول عنصر ومقاسه ثابت — مينفعش يتزحم أو يتقص
+            // مهما طول عنوان الكتاب. ده ضمان إن الكتاب ما يفتحش أبداً من
+            // غير سهم رجوع.
             IconButton(
               icon: const Icon(Icons.arrow_forward),
               tooltip: 'رجوع',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
               onPressed: () => Navigator.of(context).pop(),
             ),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    book.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'NotoKufiArabic',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: colors.text,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // العنوان في سطر واحد بـ…ellipsis — قبل كده كان ممكن
+                    // يتزاحم مع عدّاد الصفحات في سطرين متداخلين.
+                    Text(
+                      book.title,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'NotoKufiArabic',
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: colors.text,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'صفحة ${arDigits(pageNo)} من ${arDigits(total)}',
-                    style: TextStyle(
-                      fontFamily: 'NotoKufiArabic',
-                      fontSize: 12,
-                      color: colors.muted,
+                    Text(
+                      'صفحة ${arDigits(pageNo)} من ${arDigits(total)}',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'NotoKufiArabic',
+                        fontSize: 11,
+                        color: colors.muted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             IconButton(
@@ -712,8 +736,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   style: TextStyle(
                       fontFamily: 'NotoKufiArabic',
                       fontWeight: FontWeight.bold,
-                      fontSize: 18)),
+                      fontSize: 17)),
               tooltip: 'شكل الصفحة',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 38, height: 40),
               onPressed: _openShapeSheet,
             ),
             // زر «علّم الصفحة» بقى شكله مختلف عن زر قائمة العلامات — كانوا
@@ -723,11 +750,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
               icon: Icon(hasMark ? Icons.bookmark : Icons.bookmark_add,
                   color: hasMark ? colors.gold : null),
               tooltip: hasMark ? 'الصفحة معلّمة' : 'علّم الصفحة',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 38, height: 40),
               onPressed: () => _addBookmarkHere(),
             ),
             PopupMenuButton<String>(
               icon: const Icon(Icons.list_alt_rounded),
               tooltip: 'أدوات الكتاب',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 38, height: 40),
               onSelected: (v) {
                 if (v == 'marks') {
                   Navigator.of(context).push(MaterialPageRoute(
@@ -787,7 +819,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   return ListTile(
                     leading: Icon(Icons.menu_book_outlined, color: colors.primary),
                     title: Text(
-                      ch.title,
+                      // أرقام الفصول تظهر عربية-هندية زي باقي التطبيق.
+                      arDigits(ch.title),
                       style: TextStyle(
                           fontFamily: 'NotoKufiArabic', color: colors.text),
                     ),
@@ -971,7 +1004,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 Text(
                   // المتبقي يُحسب لحظياً من الصفحة الحالية (_page) وليس
                   // من book.remainingPages (قيمة الموديل المجمدة وقت الفتح).
-                  '${arPercent(progress)} · فاضل ${arDigits((total - pageNo).clamp(0, total))} صفحة',
+                  '${arPercent(progress)} · فاضل ${arDigits(remainingPagesOf(total: total, currentPage: pageNo))} صفحة',
                   style: TextStyle(
                     fontFamily: 'NotoKufiArabic',
                     fontWeight: FontWeight.bold,
@@ -1487,6 +1520,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _clearSelection();
       return;
     }
+    if (_openGrace) return;
     if (store.focusMode) setState(() => _chromeVisible = !_chromeVisible);
   }
 
@@ -1930,6 +1964,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _pdfTapPos = e.position;
       },
       onPointerUp: (e) {
+        if (_openGrace) return;
         if (store.focusMode &&
             DateTime.now().difference(_pdfTapStart).inMilliseconds < 400 &&
             (e.position - _pdfTapPos).distance < 12) {

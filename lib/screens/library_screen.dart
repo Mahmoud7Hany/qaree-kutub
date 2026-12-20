@@ -147,7 +147,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 child: Row(
                   children: [
                     Text(
-                      '${arDigits(allBooks.length)} ${allBooks.length == 1 ? 'كتاب' : 'كتب'}',
+                      // العدّاد بيعدّ اللي معروض فعلاً. وقت البحث كان بيفضل
+                      // يقول عدد المكتبة كلها فوق نتيجة بحث أصغر.
+                      _query.isEmpty
+                          ? '${arDigits(allBooks.length)} ${allBooks.length == 1 ? 'كتاب' : 'كتب'}'
+                          : '${arDigits(books.length)} من ${arDigits(allBooks.length)} كتاب',
                       style: TextStyle(
                         fontFamily: 'NotoKufiArabic',
                         color: colors.muted,

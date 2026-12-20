@@ -281,7 +281,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        mark.chapter,
+                        arDigits(mark.chapter),
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',

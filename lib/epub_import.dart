@@ -8,6 +8,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
+import 'arabic.dart';
 import 'models.dart';
 
 class EpubBook {
@@ -163,16 +164,29 @@ EpubBook parseEpub(Uint8List bytes) {
     final bodyText = _textOf(body);
     if (bodyText.trim().isEmpty) continue;
     index++;
-    final heading = _firstHeading(body);
-    final chapterTitle = heading.isEmpty ? 'الفصل $index' : heading;
+    // عنوان الفصل: من عناوين الصفحة (h1/h2/h3/title)، وإلا «الفصل ١»
+    // بأرقام عربية مش لاتينية. وعنوان رقمي بحت («1») بيتحوّل لعنوان
+    // مفهوم — ده اللي كان بيطلع «1 الفصل» في الفهرس.
+    var heading = _firstHeading(body).trim();
+    if (heading.isEmpty || RegExp(r'^[0-9٠-٩]+$').hasMatch(heading)) {
+      heading = 'الفصل ${arDigits(index)}';
+    }
+    final firstLine = bodyText.split('\n').first.trim();
     if (b.isNotEmpty) b.write('\n\n');
     chapters.add(Chapter(
-      title: chapterTitle,
+      title: heading,
       startPage: 1,
       charOffset: b.length,
     ));
-    b.write(chapterTitle);
-    b.write('\n');
+    // مابنكتبش سطر العنوان لو النص نفسه بيبدأ بيه — قبل كده كان بيتكتب
+    // مرتين («1 الفصل» أول سطرين في كل فصل).
+    final alreadyStarts = firstLine == heading ||
+        firstLine.startsWith(heading) ||
+        heading.startsWith(firstLine) && firstLine.length > 3;
+    if (!alreadyStarts) {
+      b.write(heading);
+      b.write('\n');
+    }
     b.write(bodyText);
   }
   if (b.isEmpty) {

@@ -42,4 +42,24 @@ void main() {
     final text = buildNotesText(bookTitle: 'كتاب', marks: const []);
     expect(text.contains('مفيش علامات'), true);
   });
+
+  test('مفيش سطر مؤلف لما الاسم مجرد اسم تلقائي من الاستيراد', () {
+    for (final a in ['ملف PDF', 'كتاب نصي', 'كتاب EPUB', 'كتاب تجريبي']) {
+      final text = buildNotesText(
+        bookTitle: 'كتاب',
+        author: a,
+        marks: [mk(1, quote: 'اقتباس')],
+        exportedAt: DateTime(2026, 12, 20),
+      );
+      expect(text.contains('المؤلف:'), false, reason: 'ظهر مؤلف تلقائي: $a');
+    }
+    // مؤلف حقيقي بيتكتب عادي.
+    final real = buildNotesText(
+      bookTitle: 'كتاب',
+      author: 'طه حسين',
+      marks: [mk(1)],
+      exportedAt: DateTime(2026, 12, 20),
+    );
+    expect(real.contains('المؤلف: طه حسين'), true);
+  });
 }

@@ -2,6 +2,22 @@
 import 'arabic.dart';
 import 'models.dart';
 
+/// أسماء مؤلفين بنحطها إحنا وقت الاستيراد (نوع الكتاب) مش المستخدم —
+/// مينفعش تطلع في ملف الملاحظات كأنها مؤلف.
+const autoAuthors = {
+  'ملف PDF',
+  'كتاب PDF',
+  'كتاب نصي',
+  'كتاب EPUB',
+  'كتاب تجريبي',
+};
+
+/// المؤلّف الحقيقي أو سلسلة فاضية لو ده مجرد اسم تلقائي.
+String realAuthorOf(String author) {
+  final a = author.trim();
+  return autoAuthors.contains(a) ? '' : a;
+}
+
 String _date(int epochMs) {
   final d = DateTime.fromMillisecondsSinceEpoch(epochMs);
   final y = arDigits('${d.year}');
@@ -25,9 +41,13 @@ String buildNotesText({
         : a.createdAt.compareTo(b.createdAt));
   final b = StringBuffer();
   b.writeln('علامات وملاحظات: $bookTitle');
-  if (author.trim().isNotEmpty) b.writeln('المؤلف: $author');
+  // سطر المؤلّف بس لو فيه مؤلف حقيقي — الأسماء التلقائية بتتشال.
+  final realAuthor = realAuthorOf(author);
+  if (realAuthor.isNotEmpty) b.writeln('المؤلف: $realAuthor');
   b.writeln('عدد العلامات: ${arDigits(sorted.length)}');
   b.writeln('تاريخ التصدير: ${_date(now.millisecondsSinceEpoch)}');
+  b.writeln('ملف للقراءة والمشاركة — مش نسخة احتياطية (النسخة الاحتياطية ');
+  b.writeln('JSON بتتاخد من الإعدادات وبتُستورد تاني من هناك).');
   b.writeln('──────────────');
   b.writeln();
   if (sorted.isEmpty) {

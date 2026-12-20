@@ -63,7 +63,7 @@ class QareeBoot extends StatefulWidget {
   State<QareeBoot> createState() => _QareeBootState();
 }
 
-class _QareeBootState extends State<QareeBoot> {
+class _QareeBootState extends State<QareeBoot> with WidgetsBindingObserver {
   AppStore? _store;
   // فشل فتح المخزن كان بيسيب التطبيق على سبينر أبدي — بقى فيه رسالة
   // واضحة وزرار إعادة محاولة.
@@ -75,7 +75,25 @@ class _QareeBootState extends State<QareeBoot> {
   @override
   void initState() {
     super.initState();
+    // القفل بيتطلب تاني كل ما التطبيق يرجع من الخلفية، مش أول تشغيل بس.
+    WidgetsBinding.instance.addObserver(this);
     _boot();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      final s = _store;
+      if (s != null && s.lockEnabled && _unlocked && mounted) {
+        setState(() => _unlocked = false);
+      }
+    }
   }
 
   Future<void> _boot() async {
@@ -105,10 +123,50 @@ class _QareeBootState extends State<QareeBoot> {
       if (_failed) return _BootFailed(onRetry: _boot);
       return const _BootSplash();
     }
-    if (store.lockEnabled && !_unlocked) {
-      return LockScreen(
-        store: store,
-        onUnlocked: () => setState(() => _unlocked = true),
+    return QareeGate(
+      store: store,
+      unlocked: _unlocked,
+      onUnlocked: () => setState(() => _unlocked = true),
+    );
+  }
+}
+
+/// بوّابة القفل: القفل بيظهر قبل أي شاشة تانية كل ما التطبيق يفتح.
+/// مطلعة برة QareeBoot عشان تتختبر من غير Hive.initFlutter.
+class QareeGate extends StatelessWidget {
+  final AppStore store;
+  final bool unlocked;
+  final VoidCallback onUnlocked;
+  const QareeGate({
+    super.key,
+    required this.store,
+    required this.unlocked,
+    required this.onUnlocked,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (store.lockEnabled && !unlocked) {
+      // شاشة القفل لازم تكون جوه MaterialApp: من غيره مفيش Directionality
+      // ولا Theme، وScaffold بيرمي استثناء والتطبيق بيطلع شاشة رمادية
+      // فاضية — وده كان سبب إن القفل ماكانش بيظهر خالص بعد إعادة التشغيل.
+      final theme = AppThemeLabel.fromKey(store.themeKey);
+      return MaterialApp(
+        title: 'قارئ كتب',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(theme),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, child) => Directionality(
+          textDirection: store.isRtl ? TextDirection.rtl : TextDirection.ltr,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: LockScreen(store: store, onUnlocked: onUnlocked),
       );
     }
     return MyApp(store: store);

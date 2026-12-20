@@ -73,4 +73,40 @@ void main() {
     }
     expect(err, isA<EpubFormatException>());
   });
+
+  test('عنوان الفصل الرقمي بيتحوّل لعنوان عربي ومايتكررش في النص', () {
+    final a = Archive();
+    void add(String name, String content) {
+      final b = utf8.encode(content);
+      a.addFile(ArchiveFile(name, b.length, b));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+        'META-INF/container.xml',
+        '<?xml version="1.0"?><container version="1.0" '
+        'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+        '<rootfile full-path="OEBPS/content.opf" '
+        'media-type="application/oebps-package+xml"/></rootfiles></container>');
+    add(
+        'OEBPS/content.opf',
+        '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" '
+        'version="3.0"><metadata '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>كتاب</dc:title>'
+        '</metadata><manifest><item id="c1" href="ch1.xhtml" '
+        'media-type="application/xhtml+xml"/></manifest>'
+        '<spine><itemref idref="c1"/></spine></package>');
+    // عنوان الفصل رقم لاتيني بحت — ده اللي كان بيطلع «1 الفصل» مرتين.
+    add(
+        'OEBPS/ch1.xhtml',
+        '<html><body><h1>1</h1><p>أول فصل في الكتاب.</p></body></html>');
+    final bytes = Uint8List.fromList(ZipEncoder().encode(a)!);
+
+    final book = parseEpub(bytes);
+    expect(book.chapters.length, 1);
+    expect(book.chapters.first.title, 'الفصل ١');
+    // العنوان ظهر مرة واحدة بس في النص.
+    expect(book.text.split('الفصل ١').length - 1, 1);
+    expect(book.text.contains('1 الفصل'), false);
+  });
 }
