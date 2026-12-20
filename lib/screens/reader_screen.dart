@@ -766,7 +766,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
               icon: const Icon(Icons.list_alt_rounded),
               tooltip: 'أدوات الكتاب',
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 38, height: 40),
+              iconSize: 20,
+              // ممنوع constraints هنا: القائمة بتاخد عرض الزرار (٣٨ بكسل)
+              // فتطلع عمود ضيق نصه مقصوص و«فهرس الفصول» مش بيتضغط.
+              
               onSelected: (v) {
                 if (v == 'marks') {
                   Navigator.of(context).push(MaterialPageRoute(
@@ -811,9 +814,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final live = _pagination;
     final chapters = book.chapters.map((c) {
       if (live == null) return c;
+      // pageOfOffset بترجع -1 لو الموضع مش جوه أي صفحة — بنقصّها لصفحة ١
+      // بدل ما الفهرس يقول «صفحة ٠».
       return Chapter(
         title: c.title,
-        startPage: live.pageOfOffset(c.charOffset) + 1,
+        startPage: (live.pageOfOffset(c.charOffset) + 1).clamp(1, live.count),
         charOffset: c.charOffset,
       );
     }).toList();
