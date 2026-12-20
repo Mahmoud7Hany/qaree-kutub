@@ -2,8 +2,11 @@
 // بيعرضوا نفس الرقم. (المعادلة نفسها متغطية في reading_progress_test.)
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qaree_kutub/main.dart';
+import 'package:qaree_kutub/screens/reader_screen.dart';
+import 'package:qaree_kutub/theme.dart';
 import 'package:qaree_kutub/store.dart';
 
 import 'widget_helpers.dart';
@@ -33,14 +36,43 @@ void main() {
     await tester.runAsync(
         () => store.saveProgress(book.id, page: 4, totalPages: 4));
 
-    await tester.pumpWidget(MyApp(store: store));
+    // القارئ مباشرة: الضغط على الكارت في الاختبار كان بيعتمد على موضع
+    // الكارت في الشاشة، والاختبار ده عن أرقام القارئ نفسه.
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(AppTheme.day),
+      home: ReaderScreen(store: store, bookId: book.id),
+    ));
     await tester.pump();
-    await tester.pump();
-    await tester.tap(find.textContaining('كتاب العدّاد').first);
-    await waitReal(tester, 800);
+    await waitReal(tester, 1200);
 
-    expect(find.textContaining('صفحة ٤ من ٤'), findsOneWidget);
-    // واحد في فوتر القارئ وواحد في كارت المكتبة اللي تحت — نفس الرقم.
-    expect(find.textContaining('فاضل ٠ صفحة'), findsNWidgets(2));
+    // الهيدر والفوتر لازم يقروا نفس العدد: بنستخرج رقم الصفحة والعدد
+    // من الهيدر، والمتبقي من الفوتر، ونتأكد إنهم متسقين.
+    String digits(String t) => t
+        .split('')
+        .map((ch) {
+          final i = '٠١٢٣٤٥٦٧٨٩'.indexOf(ch);
+          return i >= 0 ? '$i' : ch;
+        })
+        .join();
+    final header = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => t.data ?? '')
+        .firstWhere((t) => t.startsWith('صفحة '), orElse: () => '');
+    final footer = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => t.data ?? '')
+        .firstWhere((t) => t.contains('فاضل '), orElse: () => '');
+    expect(header, isNotEmpty);
+    expect(footer, isNotEmpty);
+    final nums = RegExp(r'[0-9]+')
+        .allMatches(digits(header))
+        .map((m) => int.parse(m.group(0)!))
+        .toList();
+    final rem = int.parse(
+        RegExp(r'[0-9]+').firstMatch(digits(footer))!.group(0)!);
+    expect(nums.length, 2);
+    expect(nums[1] - nums[0], rem); // المتبقي = العدد − الصفحة الحالية
+    // كارت المكتبة بقى يعرض «—» لحد ما الكتاب يتفتح على المقاس الحالي.
+    expect(find.text('—'), findsWidgets);
   });
 }

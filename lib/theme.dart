@@ -128,6 +128,20 @@ ThemeData buildTheme(AppTheme theme) {
       elevation: 0,
       centerTitle: true,
     ),
+    // التوست كان ملزوق على حافة الشاشة والنص بيتقص من تحت. floating +
+    // هامش سفلي بيرفعه فوق منطقة الأزرار والنص بيبان كامل.
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+      backgroundColor: c.text,
+      contentTextStyle: TextStyle(
+        fontFamily: 'NotoKufiArabic',
+        fontSize: 13,
+        height: 1.5,
+        color: c.background,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
     cardTheme: CardTheme(
       color: c.card,
       elevation: 2,

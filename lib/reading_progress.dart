@@ -1,3 +1,5 @@
+import 'dart:ui' show Size;
+
 // حساب عدد الصفحات والمتبقي — دالة واحدة لكل الشاشات.
 //
 // كان فيه أكتر من مصدر للرقم: المحفوظ في الكتاب، والتقسيم الحالي، وكل
@@ -30,3 +32,15 @@ int pdfTotalPages({required int? docPages, required int savedTotal}) {
   if (docPages != null && docPages > 0) return docPages;
   return savedTotal < 1 ? 1 : savedTotal;
 }
+
+/// بصمة مقاس الشاشة اللي اتقسم عليها الكتاب (بكسل مقرّب + حجم الخط).
+/// ٤٠ بكسل تسامح: تغيير بسيط في عرض النافذة مايلغيش الرقم، وقفزة
+/// من موبايل لديسكتوب بتلغيه.
+String layoutSigOf(Size size, double fontScale) =>
+    '${(size.width / 40).round()}x${(size.height / 40).round()}@${fontScale.toStringAsFixed(2)}';
+
+/// هل الأرقام المحفوظة (النسبة/المتبقي) اتحسبت على نفس المقاس الحالي؟
+/// لو لأ، الشاشة بتعرض «—» بدل رقم من تقسيم تاني.
+bool progressMatchesLayout(
+        {required String savedSig, required String currentSig}) =>
+    savedSig.isNotEmpty && savedSig == currentSig;

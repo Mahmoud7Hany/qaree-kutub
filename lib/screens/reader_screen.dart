@@ -145,6 +145,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
   double _scrollFrac = 0;
+  // بصمة المقاس الحالي — بتتحدث مع تغيّر الشاشة وبتتقرأ في dispose كمان
+  // (وقتها مفيش MediaQuery).
+  String _layoutSig = '';
+
   // موضع آخر ضغط على النص بإحداثيات الشاشة — بار التحديد بتاعنا بيتثبت عليه.
   Offset? _pressGlobal;
   // بداية التحديد جوه صفحة النص (مش أول تطابق للنص في الصفحة).
@@ -176,6 +180,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
   int _selEnd = -1;
   String _selText = '';
   Offset _dragPos = Offset.zero;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // المقاس بيتغير لما النافذة تتكبر/تتصغر، والبصمة لازم تتبعه عشان
+    // كارت المكتبة يعرف الأرقام دي على أي مقاس.
+    _layoutSig = layoutSigOf(MediaQuery.sizeOf(context), store.fontScale);
+  }
 
   @override
   void initState() {
@@ -228,7 +240,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
           if (!_disposed && k != null) setState(() => _pdfTextKey = k);
         });
         if (doc.pagesCount != book.totalPages) {
-          await store.updateTotalPages(book.id, doc.pagesCount, book.chapters);
+          await store.updateTotalPages(book.id, doc.pagesCount, book.chapters,
+              layoutSig: _layoutSig);
           _book = store.bookById(book.id);
         }
         // مصغّرة الغلاف (أول صفحة) إن لم تكن محفوظة
@@ -351,6 +364,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       scrollFraction: _scrollFrac,
       charOffset: charOffset,
       totalPages: total,
+      // بصمة المقاس اللي اتقسم عليها — كارت المكتبة بيقارنها بمقاسه
+      // الحالي ويعرض «—» بدل رقم من تقسيم تاني.
+      layoutSig: _layoutSig,
       notify: notify,
     );
   }
@@ -1222,7 +1238,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       final id = _book!.id;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (_disposed) return;
-        await store.updateTotalPages(id, pag.count, chapters);
+        await store.updateTotalPages(id, pag.count, chapters,
+            layoutSig: _layoutSig);
         if (_disposed || !mounted) return;
         setState(() => _book = store.bookById(id));
       });
@@ -2075,7 +2092,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ? (_imgFailed.contains(pageNo)
                       ? _pdfPageFailed(colors, pageNo)
                       : const Center(child: CircularProgressIndicator()))
-                  : InteractiveViewer(
+                  : LayoutBuilder(builder: (pbCtx, pbCons) {
+                      final asp0 = _pageAspect[pageNo] ?? 0.75;
+                      final asp = asp0 <= 0 ? 0.75 : asp0;
+                      // fit-width فعلي: الصفحة بتاخد العرض المتاح (بحد
+                      // أقصى ٩٠٠ بكسل) والارتفاع بنسبة أبعادها. لو طالت
+                      // عن الشاشة بنسحب رأسيًا جوه الصفحة بدل ما نصغّرها
+                      // لنص العرض وتفضل فراغ على الجنبين.
+                      final pw = pbCons.maxWidth > 900 ? 900.0 : pbCons.maxWidth;
+                      final ph = pw / asp;
+                      final wide = ph > pbCons.maxHeight + 1;
+                      final viewer = InteractiveViewer(
+                      panEnabled: !wide,
                       transformationController: zoomCtrl,
                       // الرص على اليمين في العربي: لما التكبير يعدي عرض
                       // الشاشة، أول السطر (يمين) يفضل ظاهر مش يتقص.
@@ -2091,8 +2119,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       // فمفيش فراغ كبير تحتها. طبقة النص جوه نفس الصندوق
                       // فالتحديد بيفضل في مكانه.
                       child: Center(
-                        child: AspectRatio(
-                          aspectRatio: _pageAspect[pageNo] ?? 0.75,
+                        child: SizedBox(
+                          width: wide ? pw : null,
+                          height: wide ? ph : null,
+                          child: AspectRatio(
+                          aspectRatio: asp,
                           child: Stack(
                         children: [
                           // في الوضع الليلي بنعتّم الصفحة (شفافية فوق خلفية
@@ -2122,8 +2153,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         ],
                           ),
                         ),
+                        ),
                       ),
-                    ),
+                      );
+                      return wide
+                          ? SingleChildScrollView(child: viewer)
+                          : viewer;
+                    }),
             ),
             // تظليل العلامات على نفس مواضعها (يُعاد رسمه بعد كل رندر)
             Positioned(

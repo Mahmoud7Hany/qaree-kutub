@@ -47,6 +47,10 @@ class Book {
   final int createdAt; // epoch ms
   final List<Chapter> chapters;
   final int colorSeed; // لون الغلاف المولّد
+  /// بصمة المقاس اللي اتقسم عليه الكتاب آخر مرة (عرض×ارتفاع×حجم الخط).
+  /// كارت المكتبة بيقارنها بالمقاس الحالي: لو مختلفة معناها النسبة
+  /// والمتبقي اتحسبوا على تقسيم تاني، فبيعرض «—» بدل رقم غلط.
+  final String layoutSig;
 
   const Book({
     required this.id,
@@ -61,6 +65,7 @@ class Book {
     required this.createdAt,
     this.chapters = const [],
     this.colorSeed = 0,
+    this.layoutSig = '',
   });
 
   // النسبة = موضعك في الكتاب (نفس معنى رقم الصفحة في الهيدر):
@@ -90,6 +95,7 @@ class Book {
     int? lastOpenedAt,
     List<Chapter>? chapters,
     int? colorSeed,
+    String? layoutSig,
   }) =>
       Book(
         id: id,
@@ -104,6 +110,7 @@ class Book {
         createdAt: createdAt,
         chapters: chapters ?? this.chapters,
         colorSeed: colorSeed ?? this.colorSeed,
+        layoutSig: layoutSig ?? this.layoutSig,
       );
 
   Map<String, dynamic> toMap() => {
@@ -119,6 +126,7 @@ class Book {
         'createdAt': createdAt,
         'chapters': chapters.map((c) => c.toMap()).toList(),
         'colorSeed': colorSeed,
+        'layoutSig': layoutSig,
       };
 
   factory Book.fromMap(Map m) => Book(
@@ -132,6 +140,7 @@ class Book {
         charOffset: (m['charOffset'] ?? 0) as int,
         lastOpenedAt: (m['lastOpenedAt'] ?? 0) as int,
         createdAt: (m['createdAt'] ?? 0) as int,
+        layoutSig: (m['layoutSig'] ?? '').toString(),
         chapters: ((m['chapters'] ?? []) as List)
             .map((e) => Chapter.fromMap(e as Map))
             .toList(),

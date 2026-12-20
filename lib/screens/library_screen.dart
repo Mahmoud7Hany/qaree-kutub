@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../arabic.dart';
 import '../models.dart';
 import '../store.dart';
+import '../reading_progress.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'add_book_screen.dart';
@@ -24,6 +25,14 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
+  /// هل نسبة الكتاب ومتبقيه اتحسبوا على نفس مقاس الشاشة الحالي؟ لو لأ
+  /// (الكتاب اتقسم على موبايل وبنتعرض على ديسكتوب أو العكس) بنعرض «—»
+  /// بدل رقم من تقسيم تاني.
+  bool _layoutOk(Book b) => progressMatchesLayout(
+        savedSig: b.layoutSig,
+        currentSig: layoutSigOf(MediaQuery.sizeOf(context), store.fontScale),
+      );
+
   bool _searching = false;
   String _query = '';
   final _searchCtrl = TextEditingController();
@@ -350,7 +359,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        bookStatusLine(book),
+                        _layoutOk(book) ? bookStatusLine(book) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
                           color: colors.muted,
@@ -358,10 +367,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ProgressBar(fraction: book.progress),
+                      ProgressBar(fraction: _layoutOk(book) ? book.progress : 0),
                       const SizedBox(height: 4),
                       Text(
-                        arPercent(book.progress),
+                        _layoutOk(book) ? arPercent(book.progress) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
                           color: colors.primary,
@@ -503,12 +512,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    ProgressBar(fraction: book.progress, height: 6),
+                    ProgressBar(
+                        fraction: _layoutOk(book) ? book.progress : 0,
+                        height: 6),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         Text(
-                          '${arPercent(book.progress)} · فاضل ${arDigits(book.remainingPages)} صفحة',
+                          _layoutOk(book)
+                              ? '${arPercent(book.progress)} · فاضل ${arDigits(book.remainingPages)} صفحة'
+                              : 'افتح الكتاب عشان النسبة تتحسب',
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             color: colors.muted,

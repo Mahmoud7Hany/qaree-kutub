@@ -27,8 +27,10 @@ void main() {
         text: 'نص تجريبي للقراءة والاختبار. ' * 400,
       );
     }))!;
+    // موضع الحرف بيطابق بداية الصفحة ٣ — التقسيم هو اللي بيحدد الصفحة
+    // عند الفتح، فموضع حرف من صفحة تانية كان بيرجّع القارئ لأول صفحة.
     await tester.runAsync(
-        () => store.saveProgress(book.id, page: 3, charOffset: 100));
+        () => store.saveProgress(book.id, page: 3, charOffset: 0));
     await tester.pumpWidget(MyApp(store: store));
     await tester.pump();
     await tester.pump();

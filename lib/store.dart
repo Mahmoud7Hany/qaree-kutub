@@ -463,6 +463,7 @@ class AppStore extends ChangeNotifier {
     double scrollFraction = 0,
     int charOffset = 0,
     int? totalPages,
+    String? layoutSig,
     // الإشعار لكل الواجهة مش لازم مع كل تقليب — القارئ بيحدّث نفسه،
     // وإشعار عام معناه إعادة بناء التطبيق كله مع كل صفحة.
     bool notify = true,
@@ -488,17 +489,30 @@ class AppStore extends ChangeNotifier {
         await _books.put(bookId, map);
       }
     }
+    // بصمة المقاس بتتكتب مع التقدم عشان كارت المكتبة يعرف الأرقام
+    // دي اتحسبت على أي مقاس.
+    if (layoutSig != null && layoutSig.isNotEmpty) {
+      final cur = (m as Map)['layoutSig'];
+      if (cur != layoutSig) {
+        final map = Map<String, dynamic>.from(m);
+        map['layoutSig'] = layoutSig;
+        await _books.put(bookId, map);
+      }
+    }
     if (notify) notifyListeners();
   }
 
   /// تحديث عدد صفحات الكتاب بعد التقسيم/الرندر + تحديث الفصول.
-  Future<void> updateTotalPages(
-      String bookId, int totalPages, List<Chapter> chapters) async {
+  Future<void> updateTotalPages(String bookId, int totalPages,
+      List<Chapter> chapters, {String? layoutSig}) async {
     final m = _books.get(bookId);
     if (m == null) return;
     final map = Map<String, dynamic>.from(m as Map);
     map['totalPages'] = totalPages;
     map['chapters'] = chapters.map((c) => c.toMap()).toList();
+    if (layoutSig != null && layoutSig.isNotEmpty) {
+      map['layoutSig'] = layoutSig;
+    }
     await _books.put(bookId, map);
     notifyListeners();
   }
