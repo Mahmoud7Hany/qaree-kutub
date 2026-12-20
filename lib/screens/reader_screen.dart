@@ -647,8 +647,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 child: ConstrainedBox(
                   // الصفحة في PDF محتاجة عرض أكبر على الديسكتوب عشان
                   // تستغل المساحة المتاحة (كانت ~٣٩٠ بكسل في نص الشاشة).
-                  constraints: BoxConstraints(
-                      maxWidth: book.kind == 'pdf' ? 1200 : 900),
+                  // حد واحد للنص والـPDF: الكتب النصية كانت أضيق من
+                  // صفحة الـPDF على الديسكتوب (~٨٣٠ مقابل ٩٠٠).
+                  constraints: const BoxConstraints(maxWidth: 900),
                   child: Column(
                 children: [
                   Offstage(
@@ -719,7 +720,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ];
   }
 
-  Widget _topBar(QareeColors colors, Book book, int pageNo, int total) {
+  Widget _topBar(QareeColors colors, Book book, int pageNoArg, int totalArg) {
+    // الهيدر والفوتر بيقروا نفس الحالة لحظة بناء كل واحد فيهم، عشان
+    // مايبقاش واحد منهم شايل رقم من فريم قديم (كان بيحصل مع EPUB متخزّن:
+    // الهيدر «صفحة ٢ من ٥» والفوتر «فاضل ١» في نفس اللحظة).
+    final total = _totalPages;
+    final pageNo = _page.clamp(1, total);
     // علامة الصفحة لازم تبان في الهيدر: أيقونة مليانة لو الصفحة دي معلّمة.
     final hasMark = store.bookmarksOnPage(book.id, pageNo).isNotEmpty;
     return SafeArea(
@@ -1073,8 +1079,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
     ctrl.dispose();
   }
 
-  Widget _bottomBar(QareeColors colors, Book book, int pageNo, int total,
-      double progress) {
+  Widget _bottomBar(QareeColors colors, Book book, int pageNoArg, int totalArg,
+      double progressArg) {
+    final total = _totalPages;
+    final pageNo = _page.clamp(1, total);
+    final progress = pageNo / total;
     return SafeArea(
       top: false,
       child: Container(
@@ -1250,7 +1259,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
       if (newPage != _page) {
         _page = newPage;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_disposed && _pageCtrl.hasClients) {
+          if (_disposed || !mounted) return;
+          // إعادة بناء بعد ما _page اتحددت: من غيرها الشريط اللي اتبني
+          // في الفريم اللي فات بيفضل شايل الرقم القديم.
+          setState(() {});
+          if (_pageCtrl.hasClients) {
             _pageCtrl.jumpToPage(_page - 1);
           }
         });
@@ -2065,8 +2078,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
         }
       },
       child: Container(
-        margin: EdgeInsets.fromLTRB(
-            book.kind == 'pdf' ? 8 : 16, 8, book.kind == 'pdf' ? 8 : 16, 12),
+        // نفس هوامش صفحة الـPDF عشان العرض النهائي يبقى واحد.
+        margin: const EdgeInsets.fromLTRB(8, 8, 8, 12),
         decoration: BoxDecoration(
           color: colors.paper,
           borderRadius: BorderRadius.circular(16),

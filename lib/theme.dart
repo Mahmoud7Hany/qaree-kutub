@@ -132,7 +132,7 @@ ThemeData buildTheme(AppTheme theme) {
     // هامش سفلي بيرفعه فوق منطقة الأزرار والنص بيبان كامل.
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 56),
       backgroundColor: c.text,
       contentTextStyle: TextStyle(
         fontFamily: 'NotoKufiArabic',
