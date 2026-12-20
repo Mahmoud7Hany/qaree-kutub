@@ -195,18 +195,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           // الشريط السفلي كمان بعرض أقصى ومتوسّط — كان الزرارين بيتفرشوا
           // على عرض الشاشة كلها على الديسكتوب.
-          bottomNavigationBar: SafeArea(
-            child: Center(
-              heightFactor: 1, // يقاس بارتفاع المحتوى مش بارتفاع الشاشة
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 920),
-                child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-              decoration: BoxDecoration(
-                color: colors.card,
-                border: Border(top: BorderSide(color: colors.line)),
-              ),
-              child: Row(
+          // الخلفية والخط بعرض الشاشة كلها (زي أي شريط سفلي)، والأزرار
+          // نفسها جوه عمود ٩٢٠ متوسّط — قبل كده الشريط كله كان مقصوص
+          // على ٩٢٠ فكان باين مقطوع من الجناب.
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              color: colors.card,
+              border: Border(top: BorderSide(color: colors.line)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Row(
                 children: [
                   Expanded(
                     child: ElevatedButton.icon(
@@ -237,7 +242,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   ),
                 ],
-              ),
+                    ),
+                  ),
                 ),
               ),
             ),

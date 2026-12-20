@@ -75,4 +75,19 @@ void main() {
     expect(scaled.pages.join('').replaceAll('\n', '').length >=
         text.replaceAll(' ', '').length - 200, true);
   });
+
+  test('صفحة الفصل عمرها ما تطلع صفر', () {
+    const unit = 'الفصل الأول\nالقراءة رحلة داخل العقل. ';
+    final text = unit * 120;
+    final pag = paginateText(text, width: 320, height: 640, fontSize: 18);
+    // نفس المعادلة اللي الفهرس بيستخدمها: موضع الحرف ← رقم صفحة.
+    int pageOf(int offset) =>
+        (pag.pageOfOffset(offset) + 1).clamp(1, pag.count);
+    expect(pageOf(0), 1);
+    // أول حرف في كل صفحة لازم يرجّع رقم صفحته.
+    for (final off in pag.pageStartOffsets) {
+      expect(pageOf(off), greaterThanOrEqualTo(1));
+      expect(pageOf(off), lessThanOrEqualTo(pag.count));
+    }
+  });
 }

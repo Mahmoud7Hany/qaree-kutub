@@ -865,7 +865,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             fontFamily: 'NotoKufiArabic', color: colors.text),
                       ),
                       subtitle: Text(
-                        'صفحة ${arDigits(ch.startPage)}',
+                        'صفحة ${arDigits(ch.startPage < 1 ? 1 : ch.startPage)}',
                         style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             fontSize: 12,
@@ -873,7 +873,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                       onTap: () {
                         Navigator.of(ctx).pop();
-                        _goToPage(ch.startPage);
+                        _goToPage(ch.startPage < 1 ? 1 : ch.startPage);
                       },
                     );
                   },
@@ -1161,7 +1161,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       for (final c in existing) {
         chapters.add(Chapter(
           title: c.title,
-          startPage: pag.pageOfOffset(c.charOffset) + 1,
+          // pageOfOffset بترجع -1 لو الموضع وقع قبل أول صفحة — أي فصل
+          // لازم يبقى له رقم صفحة ١ على الأقل، مفيش «صفحة ٠».
+          startPage: (pag.pageOfOffset(c.charOffset) + 1).clamp(1, pag.count),
           charOffset: c.charOffset,
         ));
       }
@@ -1173,7 +1175,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         if (t.startsWith('الفصل') || t.startsWith('الفصل ')) {
           chapters.add(Chapter(
             title: t,
-            startPage: pag.pageOfOffset(offset) + 1,
+            startPage: (pag.pageOfOffset(offset) + 1).clamp(1, pag.count),
             charOffset: offset,
           ));
         }
