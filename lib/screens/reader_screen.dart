@@ -99,6 +99,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // ضغطة سريعة على صفحة PDF (لإظهار الأشرطة في وضع التركيز)
   DateTime _pdfTapStart = DateTime.now();
   Offset _pdfTapPos = Offset.zero;
+  // تقليب PDF بالسحب: بنقرا أحداث المؤشر الخام بـListener (مش GestureDetector)
+  // عشان الإيماءة ماتتاكلش في الـgesture arena — جرّبنا GestureDetector
+  // وonHorizontalDragEnd وكان مابيتنفّذش خالص.
+  final Set<int> _pdfPointers = <int>{};
+  double _pdfDragDx = 0;
+  DateTime _pdfDragAt = DateTime.now();
+  bool _pdfPinch = false;
 
   late final PageController _pageCtrl;
   final ScrollController _scrollCtrl = ScrollController();
@@ -2069,19 +2076,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
       // ملاحظة: الضغطة العادية مش هنا — الـListener تحت بياخدها، ولو
       // سيبنا onTap هنا كمان الضغطة كانت بتتقلب مرتين فمفيش حاجة بتتغير.
       builder: (pageCtx) => GestureDetector(
-      // تقليب PDF بالسحب: إيماءة أفقية صريحة بدل ما نعتمد على الـPageView
-      // (السحب كان بيضيع جوه InteractiveViewer). سحبة واحدة = صفحة واحدة،
-      // والاتجاه من نفس إعداد التقليب بتاع المستخدم.
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        // نفس اتجاه وضع النص: في العربي السحب لليسار = الصفحة التالية.
-        if (v < -80) {
-          store.flipFromRight ? _nextPage() : _prevPage();
-        } else if (v > 80) {
-          store.flipFromRight ? _prevPage() : _nextPage();
-        }
-      },
       onLongPressStart: (d) {
         // على صفحة فيها نص: الضغطة الطويلة تختار السطر اللي تحت الإصبع
         // (التحديد بالسحب بالفأرة بيشتغل كمان، وده للموبايل).
@@ -2098,8 +2092,37 @@ class _ReaderScreenState extends State<ReaderScreen> {
       onPointerDown: (e) {
         _pdfTapStart = DateTime.now();
         _pdfTapPos = e.position;
+        _pdfPointers.add(e.pointer);
+        if (_pdfPointers.length > 1) {
+          _pdfPinch = true; // إصبعين = تكبير، مش تقليب
+        } else {
+          _pdfPinch = false;
+          _pdfDragDx = 0;
+          _pdfDragAt = DateTime.now();
+        }
+      },
+      onPointerMove: (e) {
+        if (_pdfPointers.length == 1 && !_pdfPinch) {
+          _pdfDragDx += e.delta.dx;
+        }
       },
       onPointerUp: (e) {
+        _pdfPointers.remove(e.pointer);
+        final dx = _pdfDragDx;
+        final ms = DateTime.now().difference(_pdfDragAt).inMilliseconds;
+        final singleTap = dx.abs() <= 12;
+        _pdfDragDx = 0;
+        if (_pdfPointers.isEmpty && !_pdfPinch && !_openGrace) {
+          // سحبة أفقية واضحة وسريعة = صفحة واحدة في اتجاه التقليب.
+          if (dx.abs() > 40 && ms < 700) {
+            if (dx < 0) {
+              store.flipFromRight ? _nextPage() : _prevPage();
+            } else {
+              store.flipFromRight ? _prevPage() : _nextPage();
+            }
+            return;
+          }
+        }
         if (_openGrace) return;
         if (store.focusMode &&
             DateTime.now().difference(_pdfTapStart).inMilliseconds < 400 &&

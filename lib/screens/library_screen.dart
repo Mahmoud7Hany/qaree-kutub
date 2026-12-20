@@ -40,7 +40,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// عدد صفحات محسوب للمقاس الحالي. قبل كده أي تغيير مقاس (أو استيراد على
   /// جهاز تاني) كان بيرجّع الكروت لـ«افتح الكتاب عشان النسبة تتحسب».
   bool _hasProgress(Book b) =>
-      _layoutOk(b) || b.totalPages > 1 || b.currentPage > 1 || b.charOffset > 0;
+      _layoutOk(b) ||
+      b.progressRatio > 0 ||
+      b.totalPages > 1 ||
+      b.currentPage > 1 ||
+      b.charOffset > 0;
+
+  /// النسبة المعروضة: المحسوبة على المقاس الحالي لو مطابق، وإلا النسبة
+  /// المحفوظة وقت القراءة (بتفضل صح على أي مقاس).
+  double _progressOf(Book b) => _layoutOk(b)
+      ? b.progress
+      : (b.progressRatio > 0 ? b.progressRatio : b.progress);
 
   bool _searching = false;
   String _query = '';
@@ -376,10 +386,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ProgressBar(fraction: _hasProgress(book) ? book.progress : 0),
+                      ProgressBar(fraction: _hasProgress(book) ? _progressOf(book) : 0),
                       const SizedBox(height: 4),
                       PlainText(
-                        _hasProgress(book) ? arPercent(book.progress) : '—',
+                        _hasProgress(book) ? arPercent(_progressOf(book)) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
                           color: colors.primary,
@@ -522,14 +532,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                     const SizedBox(height: 6),
                     ProgressBar(
-                        fraction: _hasProgress(book) ? book.progress : 0,
+                        fraction: _hasProgress(book) ? _progressOf(book) : 0,
                         height: 6),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         PlainText(
                           _layoutOk(book)
-                              ? '${arPercent(book.progress)} · فاضل ${arDigits(book.remainingPages)} صفحة'
+                              ? '${arPercent(_progressOf(book))} · فاضل ${arDigits(book.remainingPages)} صفحة'
                               : 'افتح الكتاب عشان النسبة تتحسب',
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',

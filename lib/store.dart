@@ -497,6 +497,19 @@ class AppStore extends ChangeNotifier {
         await _books.put(bookId, map);
       }
     }
+    // نسبة التقدم نفسها بتتحفظ كمان: كارت المكتبة بيعرضها على أي مقاس
+    // شاشة حتى لو التقسيم الحالي مختلف (كان بيقول «افتح الكتاب»).
+    final tot = totalPages ?? ((m as Map)['totalPages'] as int? ?? 0);
+    if (tot > 0) {
+      final ratio =
+          ((page + scrollFraction.clamp(0.0, 1.0)) / tot).clamp(0.0, 1.0);
+      final curR = ((m as Map)['progressRatio'] as num?)?.toDouble() ?? -1;
+      if ((curR - ratio).abs() > 0.0005) {
+        final map = Map<String, dynamic>.from(m);
+        map['progressRatio'] = ratio;
+        await _books.put(bookId, map);
+      }
+    }
     // بصمة المقاس بتتكتب مع التقدم عشان كارت المكتبة يعرف الأرقام
     // دي اتحسبت على أي مقاس.
     if (layoutSig != null && layoutSig.isNotEmpty) {

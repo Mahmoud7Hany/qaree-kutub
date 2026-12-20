@@ -51,6 +51,9 @@ class Book {
   /// كارت المكتبة بيقارنها بالمقاس الحالي: لو مختلفة معناها النسبة
   /// والمتبقي اتحسبوا على تقسيم تاني، فبيعرض «—» بدل رقم غلط.
   final String layoutSig;
+  /// نسبة التقدم المحفوظة وقت القراءة (0..1) — بتُعرض على أي مقاس شاشة
+  /// حتى لو التقسيم الحالي مختلف، بدل ما الكارت يقول «افتح الكتاب».
+  final double progressRatio;
 
   const Book({
     required this.id,
@@ -66,6 +69,7 @@ class Book {
     this.chapters = const [],
     this.colorSeed = 0,
     this.layoutSig = '',
+    this.progressRatio = 0,
   });
 
   // النسبة = موضعك في الكتاب (نفس معنى رقم الصفحة في الهيدر):
@@ -96,6 +100,7 @@ class Book {
     List<Chapter>? chapters,
     int? colorSeed,
     String? layoutSig,
+    double? progressRatio,
   }) =>
       Book(
         id: id,
@@ -111,6 +116,7 @@ class Book {
         chapters: chapters ?? this.chapters,
         colorSeed: colorSeed ?? this.colorSeed,
         layoutSig: layoutSig ?? this.layoutSig,
+        progressRatio: progressRatio ?? this.progressRatio,
       );
 
   Map<String, dynamic> toMap() => {
@@ -127,6 +133,7 @@ class Book {
         'chapters': chapters.map((c) => c.toMap()).toList(),
         'colorSeed': colorSeed,
         'layoutSig': layoutSig,
+        'progressRatio': progressRatio,
       };
 
   factory Book.fromMap(Map m) => Book(
@@ -141,6 +148,7 @@ class Book {
         lastOpenedAt: (m['lastOpenedAt'] ?? 0) as int,
         createdAt: (m['createdAt'] ?? 0) as int,
         layoutSig: (m['layoutSig'] ?? '').toString(),
+        progressRatio: ((m['progressRatio'] ?? 0) as num).toDouble(),
         chapters: ((m['chapters'] ?? []) as List)
             .map((e) => Chapter.fromMap(e as Map))
             .toList(),
