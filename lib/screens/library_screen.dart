@@ -538,7 +538,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     Row(
                       children: [
                         PlainText(
-                          _layoutOk(book)
+                          _hasProgress(book)
                               ? '${arPercent(_progressOf(book))} · فاضل ${arDigits(book.remainingPages)} صفحة'
                               : 'افتح الكتاب عشان النسبة تتحسب',
                           style: TextStyle(
