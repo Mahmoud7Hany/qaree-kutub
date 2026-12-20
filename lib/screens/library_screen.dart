@@ -52,6 +52,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ? b.progress
       : (b.progressRatio > 0 ? b.progressRatio : b.progress);
 
+
+  // سطر حالة الكارت: النسبة دايمًا، و«فاضل N صفحة» بس لما عدد
+  // الصفحات معروف فعلًا — قبل كده كان بيكتب «فاضل · صفحة» من غير رقم
+  // على الكتب اللي لسه ما اتقرتش.
+  String _cardStatus(Book b) {
+    final pct = arPercent(_progressOf(b));
+    final total = b.totalPages;
+    if (total <= 1 || b.remainingPages <= 0) return pct;
+    return '$pct · فاضل ${arDigits(b.remainingPages)} صفحة';
+  }
   bool _searching = false;
   String _query = '';
   final _searchCtrl = TextEditingController();
@@ -539,7 +549,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       children: [
                         PlainText(
                           _hasProgress(book)
-                              ? '${arPercent(_progressOf(book))} · فاضل ${arDigits(book.remainingPages)} صفحة'
+                              ? _cardStatus(book)
                               : 'افتح الكتاب عشان النسبة تتحسب',
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',

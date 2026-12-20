@@ -2113,8 +2113,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final singleTap = dx.abs() <= 12;
         _pdfDragDx = 0;
         if (_pdfPointers.isEmpty && !_pdfPinch && !_openGrace) {
-          // سحبة أفقية واضحة وسريعة = صفحة واحدة في اتجاه التقليب.
-          if (dx.abs() > 40 && ms < 700) {
+          // سحبة أفقية واضحة = صفحة واحدة في اتجاه التقليب.
+          // نافذة الزمن اتوسّعت: السحب بالفأرة على الديسكتوب بياخد
+          // وقت أطول من اللمس (كل حركة مؤشر round trip)، فكان بيترفض
+          // والزمن عدّى ٧٠٠ms والصفحة ما بتتقلبش. السحبة الطويلة
+          // (أكتر من ١٤٠ بكسل) بتتقبل حتى لو خدت وقت.
+          final strongDrag = dx.abs() > 140;
+          if (dx.abs() > 40 && (ms < 900 || strongDrag)) {
             if (dx < 0) {
               store.flipFromRight ? _nextPage() : _prevPage();
             } else {
