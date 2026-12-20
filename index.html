@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="/qaree-kutub/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="قارئ كتب — تطبيق قراءة عربي أوفلاين بالكامل">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="qaree_kutub">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>قارئ كتب</title>
+  <link rel="manifest" href="manifest.json">
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <style>
+    /*
+      قارئ، مش صفحة ويب: تحديد النص وقائمة المتصفح (نسخ/تحديد الكل/بحث الويب)
+      والعدسة بتاعت أندرويد مالهمش لازمة هنا. التطبيق عنده تحديده وباره.
+      مربعات الكتابة الحقيقية (حقول الإدخال) مسموح لها بالتحديد عشان الكتابة.
+    */
+    html, body {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input, textarea {
+      -webkit-user-select: text;
+      user-select: text;
+    }
+  </style>
+  <script>
+    // قائمة سياق المتصفح على النص: تتقفل بره حقول الكتابة.
+    document.addEventListener('contextmenu', function (e) {
+      var t = e.target;
+      var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+    }, { passive: false });
+    // تحديد المتصفح نفسه: نلغيه بره حقول الكتابة كذلك.
+    document.addEventListener('selectstart', function (e) {
+      var t = e.target;
+      var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+    }, { passive: false });
+  </script>
+
+  <style>
+    /* شاشة الإقلاع (HTML): بتظهر من أول لحظة قبل ما Flutter يحمّل،
+       فمفيش شاشة بيضا فاضية. بتتشال أول ما أول فريم يترسم. */
+    #qareeSplash {
+      position: fixed;
+      inset: 0;
+      z-index: 99998;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #1F4B43;
+      font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif;
+      transition: opacity .35s ease;
+    }
+    #qareeSplash .logo {
+      width: 96px; height: 96px; border-radius: 24px;
+      background: linear-gradient(135deg, #2C6157 0%, #14312A 100%);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 24px rgba(0,0,0,.35);
+    }
+    #qareeSplash .logo svg { width: 58px; height: 58px; }
+    #qareeSplash .name {
+      margin-top: 18px; color: #F6ECD4; font-size: 22px; font-weight: 700;
+      letter-spacing: 0;
+    }
+    #qareeSplash .spin {
+      margin-top: 22px; width: 26px; height: 26px; border-radius: 50%;
+      border: 3px solid rgba(216,167,94,.28); border-top-color: #D8A75E;
+      animation: qareeSpin .9s linear infinite;
+    }
+    @keyframes qareeSpin { to { transform: rotate(360deg); } }
+    #qareeSplash .hint {
+      margin-top: 14px; color: rgba(246,236,212,.65); font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <!-- pdf.js 3.11.174 محلي (web/pdfjs) — بدون CDN، يعمل أوفلاين -->
+  <script src="pdfjs/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.js';
+    var pdfRenderOptions = {
+      cMapUrl: 'pdfjs/cmaps/',
+      cMapPacked: true,
+    };
+
+    // ---- طبقة نص PDF (تحديد النص فوق صورة الصفحة) ----
+    // pdf.js المحلي هو نفسه المستخدم في الرندر، بدون أي شبكة.
+    window.__pdfDocs = {};
+    window.__pdfSeq = 0;
+    window.__pdfOpen = async function (bytes) {
+      try {
+        var key = 'd' + (++window.__pdfSeq);
+        var opts = Object.assign({data: bytes}, pdfRenderOptions);
+        var doc = await pdfjsLib.getDocument(opts).promise;
+        window.__pdfDocs[key] = doc;
+        return key;
+      } catch (e) { return ''; }
+    };
+    window.__pdfTextPage = async function (key, n) {
+      try {
+        var doc = window.__pdfDocs[key];
+        if (!doc) return '';
+        var page = await doc.getPage(n);
+        var vp = page.getViewport({scale: 1});
+        var tc = await page.getTextContent();
+        var items = [];
+        for (var i = 0; i < tc.items.length; i++) {
+          var it = tc.items[i];
+          if (!it || typeof it.str !== 'string' || it.str.trim() === '') continue;
+          items.push({s: it.str, t: it.transform, w: it.width, h: it.height, d: it.dir || ''});
+        }
+        return JSON.stringify({w: vp.width, h: vp.height, items: items});
+      } catch (e) { return ''; }
+    };
+  </script>
+  <!--
+    زرار «فيه تحديث جديد»: الـservice worker لما بينزّل نسخة جديدة بيفضل
+    مستني (waiting) والنسخة القديمة هي اللي شغالة. هنا نلاحظ الانتظار ده،
+    نطلع زرار، ولما يتداس نطلب من الـworker الجديد ياخد مكان القديم ونعمل
+    reload. مفيش أي مسح للداتا: الكتب والعلامات والملاحظات في IndexedDB
+    وبتفضل زي ما هي بعد الـreload.
+  -->
+  <div id="updBar" dir="rtl" style="display:none;position:fixed;left:12px;right:12px;bottom:18px;z-index:99999;">
+    <button id="updBtn" type="button" style="width:100%;border:0;cursor:pointer;background:#1F4739;color:#fff;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:15px;font-weight:700;padding:14px 18px;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.28);">فيه تحديث جديد، اضغط هنا</button>
+  </div>
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      var bar = document.getElementById('updBar');
+      var btn = document.getElementById('updBtn');
+      var hadController = !!navigator.serviceWorker.controller;
+
+      function show() { if (bar) bar.style.display = 'block'; }
+
+      // الـservice worker بتاع Flutter بيعمل skipWaiting بنفسه، فالنسخة
+      // الجديدة مش بتستنى: بتاخد مكان القديمة على طول وبتطلق
+      // controllerchange. عندنا بنستغل اللحظة دي ونطلّع الزرار بدل ما
+      // نعمل reload لوحدنا في نص القراءة.
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (hadController) show();
+      });
+
+      function watch(reg) {
+        if (!reg) return;
+        if (reg.waiting && hadController) show();
+        reg.addEventListener('updatefound', function () {
+          var nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', function () {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) show();
+          });
+        });
+      }
+
+      navigator.serviceWorker.ready.then(function (reg) {
+        watch(reg);
+        // فحص هادي كل ١٠ دقايق: لو فيه نسخة جديدة على السيرفر تتنزّل وتظهر
+        // الزرار. مش بيلمس أي حاجة شغالة.
+        setInterval(function () { reg.update().catch(function () {}); }, 600000);
+      }).catch(function () {});
+      navigator.serviceWorker.getRegistration().then(watch).catch(function () {});
+
+      if (btn) btn.addEventListener('click', function () {
+        btn.disabled = true;
+        btn.textContent = 'بيحدّث…';
+        // reload عادي: الكتب والعلامات والملاحظات كلها في IndexedDB ومش
+        // بتتمسح، والنسخة الجديدة بقت هي اللي بتخدم الملفات.
+        location.reload();
+      });
+    })();
+  </script>
+  <script>
+    // إعادة ضبط التطبيق: نمسح كل تخزين المتصفح (IndexedDB بتاع الكتب
+    // والعلامات والإعدادات + localStorage + الكاش) ونلغي الـservice worker
+    // وبعدها reload من الشبكة، فيبدأ التطبيق من الأول خالص.
+    // تنزيل ملف نصي (تصدير العلامات والملاحظات) من غير سيرفر.
+    window.__qareeDownloadText = function (name, text, mime) {
+      try {
+        var blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+          try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {}
+        }, 4000);
+        return true;
+      } catch (e) { return false; }
+    };
+    window.__qareeHardReset = function () {
+      // نمسح بيانات التطبيق ده بس — مش كل قواعد IndexedDB ولا localStorage
+      // بتاع النطاق كله (كان بيمسح بيانات تطبيقات تانية على نفس النطاق).
+      var jobs = [];
+      var dbNames = ['books', 'bookmarks', 'settings', 'pdfs', 'stats',
+                     'thumbs', 'progress'];
+      try {
+        if (window.indexedDB) {
+          dbNames.forEach(function (n) {
+            try { indexedDB.deleteDatabase(n); } catch (e) {}
+            try { indexedDB.deleteDatabase('hive_' + n); } catch (e) {}
+          });
+        }
+      } catch (e) {}
+      // localStorage/sessionStorage: مفاتيح التطبيق بس (بادئة qaree/hive).
+      try {
+        [localStorage, sessionStorage].forEach(function (st) {
+          var keys = [];
+          for (var i = 0; i < st.length; i++) {
+            var k = st.key(i);
+            if (k && (k.indexOf('qaree') === 0 || k.indexOf('hive') === 0)) {
+              keys.push(k);
+            }
+          }
+          keys.forEach(function (k) { try { st.removeItem(k); } catch (e) {} });
+        });
+      } catch (e) {}
+      // الكاش والـservice worker بتاع التطبيق ده بس (حسب الـscope).
+      try {
+        if (window.caches && caches.keys) {
+          jobs.push(caches.keys().then(function (ks) {
+            return Promise.all(ks.filter(function (k) {
+              return k.indexOf('qaree') >= 0;
+            }).map(function (k) { return caches.delete(k); }));
+          }).catch(function () {}));
+        }
+      } catch (e) {}
+      try {
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.filter(function (r) {
+              var sc = (r.scope || '') + '';
+              return sc.indexOf('qaree-kutub') >= 0;
+            }).map(function (r) { return r.unregister(); }));
+          }).catch(function () {}));
+        }
+      } catch (e) {}
+      Promise.all(jobs).then(function () { location.reload(); },
+        function () { location.reload(); });
+      setTimeout(function () { location.reload(); }, 2500);
+    };
+  </script>
+  <!-- شاشة إقلاع: لوجو + اسم التطبيق + مؤشر تحميل (بدل الشاشة البيضا) -->
+  <div id="qareeSplash" dir="rtl">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+        <path d="M32 16c-5-3.4-11-4.6-17-4.6v33c6 0 12 1.2 17 4.6 5-3.4 11-4.6 17-4.6v-33c-6 0-12 1.2-17 4.6z"
+              fill="#F0CE8E"/>
+        <path d="M32 16v33" stroke="#1F4B43" stroke-width="2.2"/>
+        <path d="M42 13v14l4-3 4 3V13z" fill="#D8A75E"/>
+      </svg>
+    </div>
+    <div class="name">قارئ كتب</div>
+    <div class="spin" aria-hidden="true"></div>
+    <div class="hint">بيتم التحميل…</div>
+  </div>
+  <script>
+    (function () {
+      var splash = document.getElementById('qareeSplash');
+      var removed = false;
+      function hideSplash() {
+        if (removed || !splash) return;
+        removed = true;
+        splash.style.opacity = '0';
+        setTimeout(function () {
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+        }, 380);
+      }
+      // Flutter بيبعت الحدث ده أول ما أول فريم يترسم.
+      window.addEventListener('flutter-first-frame', hideSplash);
+      // احتياط: لو الحدث ما وصلش (نسخة أقدم أو خطأ)، نشيل الشاشة بعد ٦٠ ثانية
+      // أو أول ما نلاقي عنصر Flutter فيه محتوى حقيقي.
+      setTimeout(hideSplash, 60000);
+      window.addEventListener('error', function () { setTimeout(hideSplash, 8000); });
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
