@@ -419,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-          'تم الاستيراد: ${arDigits(books)} كتب و${arDigits(marks)} علامات',
+          _importSummary(books, marks),
           style: const TextStyle(fontFamily: 'NotoKufiArabic'),
         ),
       ));
@@ -461,7 +461,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
-          'تم الاستيراد: ${arDigits(books)} كتب و${arDigits(marks)} علامات',
+          _importSummary(books, marks),
           style: const TextStyle(fontFamily: 'NotoKufiArabic'),
         ),
       ));
@@ -772,4 +772,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       );
+}
+
+// صياغة عربية سليمة لعدّ الاستيراد: «كتاب واحد»، «كتابين»، «٣ كتب»،
+// وبدل «٠ علامات» بنقول «ولا علامة».
+String _importSummary(int books, int marks) {
+  String booksPhrase;
+  if (books == 1) {
+    booksPhrase = 'كتاب واحد';
+  } else if (books == 2) {
+    booksPhrase = 'كتابين';
+  } else if (books <= 10) {
+    booksPhrase = '${arDigits(books)} كتب';
+  } else {
+    booksPhrase = '${arDigits(books)} كتاب';
+  }
+  if (marks <= 0) return 'تم الاستيراد: $booksPhrase ولا علامة';
+  String marksPhrase;
+  if (marks == 1) {
+    marksPhrase = 'علامة واحدة';
+  } else if (marks == 2) {
+    marksPhrase = 'علامتين';
+  } else if (marks <= 10) {
+    marksPhrase = '${arDigits(marks)} علامات';
+  } else {
+    marksPhrase = '${arDigits(marks)} علامة';
+  }
+  return 'تم الاستيراد: $booksPhrase و$marksPhrase';
 }
