@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 
 import '../app_reset.dart';
 import '../arabic.dart';
+import '../save_text_stub.dart'
+    if (dart.library.js_interop) '../save_text_web.dart';
 import '../store.dart';
 import '../theme.dart';
 
@@ -311,7 +313,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _export() async {
     final json = store.exportJson();
-    // حفظ كملف عبر منتقي الملفات (أندرويد/ويب) + نسخ للحافظة كبديل
+    // على الويب منتقي الملفات مابيدعمش الحفظ، فكان الزر بيقف ساكت من غير
+    // أي ملف ولا رسالة. بننزّل الملف مباشرة من المتصفح (Blob + رابط).
+    if (kIsWeb) {
+      final ok = downloadTextFile('qaree-kutub-backup.json', json,
+          mime: 'application/json;charset=utf-8');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          ok
+              ? 'اتنزّل ملف النسخة الاحتياطية (JSON)'
+              : 'تعذّر تنزيل الملف — جرّب من متصفح تاني',
+          style: const TextStyle(fontFamily: 'NotoKufiArabic'),
+        ),
+      ));
+      return;
+    }
+    // أندرويد/سطح المكتب: حوار حفظ ملف.
     try {
       final path = await FilePicker.platform.saveFile(
         dialogTitle: 'حفظ النسخة الاحتياطية',
@@ -324,8 +342,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
           path == null
-              ? 'تم نسخ النسخة للحافظة — الصقها في ملف نصي'
-              : 'تم حفظ النسخة الاحتياطية',
+              ? 'اتنسخت النسخة للحافظة — الصقها في ملف نصي'
+              : 'اتحفظت النسخة الاحتياطية',
           style: const TextStyle(fontFamily: 'NotoKufiArabic'),
         ),
       ));
@@ -336,19 +354,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await Clipboard.setData(ClipboardData(text: json));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('تم نسخ النسخة الاحتياطية للحافظة',
+        content: Text('اتنسخت النسخة الاحتياطية للحافظة',
             style: TextStyle(fontFamily: 'NotoKufiArabic')),
       ));
     }
   }
 
   Future<void> _import() async {
-    final res = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['json'],
-      withData: true,
-    );
+    FilePickerResult? res;
+    try {
+      res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        withData: true,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تعذّر فتح ملف النسخة: $e',
+            style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
     if (res == null || res.files.isEmpty || res.files.first.bytes == null) {
+      // المستخدم قفل الحوار — رسالة قصيرة بدل السكوت.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('مفيش ملف اتختار',
+            style: TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
       return;
     }
     final raw = res.files.first.bytes!;
@@ -382,8 +416,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _importFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text ?? '';
+    // قراءة الحافظة ممكن ترمي (صلاحية مرفوضة/متصفح قديم) — قبل كده كان
+    // الاستثناء بيهرب والزر يبقى ساكت تماماً.
+    String text = '';
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      text = data?.text ?? '';
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            'المتصفح رفض قراءة الحافظة — استخدم «استيراد نسخة احتياطية» من ملف',
+            style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+      return;
+    }
     if (text.trim().isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

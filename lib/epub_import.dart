@@ -171,22 +171,15 @@ EpubBook parseEpub(Uint8List bytes) {
     if (heading.isEmpty || RegExp(r'^[0-9٠-٩]+$').hasMatch(heading)) {
       heading = 'الفصل ${arDigits(index)}';
     }
-    final firstLine = bodyText.split('\n').first.trim();
     if (b.isNotEmpty) b.write('\n\n');
     chapters.add(Chapter(
       title: heading,
       startPage: 1,
       charOffset: b.length,
     ));
-    // مابنكتبش سطر العنوان لو النص نفسه بيبدأ بيه — قبل كده كان بيتكتب
-    // مرتين («1 الفصل» أول سطرين في كل فصل).
-    final alreadyStarts = firstLine == heading ||
-        firstLine.startsWith(heading) ||
-        heading.startsWith(firstLine) && firstLine.length > 3;
-    if (!alreadyStarts) {
-      b.write(heading);
-      b.write('\n');
-    }
+    // مابنضيفش سطر عنوان من عندنا خالص: عنوان الفصل محفوظ في الفصول
+    // (للفهرس والعلامات)، والنص فيه عنوانه الأصلي في مكانه. قبل كده كنا
+    // بنضيف سطر عنوان فوق النص فبيظهر «الفصل 1» مرتين.
     b.write(bodyText);
   }
   if (b.isEmpty) {

@@ -100,13 +100,14 @@ void main() {
     add(
         'OEBPS/ch1.xhtml',
         '<html><body><h1>1</h1><p>أول فصل في الكتاب.</p></body></html>');
-    final bytes = Uint8List.fromList(ZipEncoder().encode(a)!);
+    final bytes = Uint8List.fromList(ZipEncoder().encode(a));
 
     final book = parseEpub(bytes);
     expect(book.chapters.length, 1);
     expect(book.chapters.first.title, 'الفصل ١');
-    // العنوان ظهر مرة واحدة بس في النص.
-    expect(book.text.split('الفصل ١').length - 1, 1);
-    expect(book.text.contains('1 الفصل'), false);
+    // مفيش سطر عنوان مضاف من عندنا فوق النص.
+    expect(book.text.contains('الفصل ١'), false);
+    // والنص الأصلي موجود زي ما هو مرة واحدة.
+    expect(book.text.contains('أول فصل في الكتاب.'), true);
   });
 }

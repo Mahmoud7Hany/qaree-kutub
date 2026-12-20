@@ -602,7 +602,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
               // PageView جديد ماسك نفس الكنترولر جنب القديم، وساعتها
               // _pageCtrl.position بيرمي «Bad state: Too many elements»
               // والشاشة كلها بتبقى رمادي (عيب وضع التركيز).
-              Column(
+              // على الشاشات الواسعة بنحصر عرض الكتاب في عمود مقروء
+              // ومتوسّط، بدل ما الصفحة تتفرش على ١٥٠٠ بكسل.
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 900),
+                  child: Column(
                 children: [
                   Offstage(
                     offstage: !_chromeVisible,
@@ -618,6 +623,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     child: _bottomBar(colors, book, pageNo, total, progress),
                   ),
                 ],
+                  ),
+                ),
               ),
               // طبقة تعتيم للسطوع (ويب أو عند فشل API النظام)
               if (_brightnessOverlay && brightness >= 0 && brightness < 1)
@@ -796,8 +803,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   /// فهرس الفصول: قائمة فصول الكتاب، والضغط بينقلك لصفحة الفصل.
+  ///
+  /// كان `ListView` جوّه `showModalBottomSheet` من غير ارتفاع محدد، فالشيت
+  /// بياخد ارتفاع لا نهائي ويترمي استثناء ويفضل مقفول من غير أي قائمة.
   Future<void> _openChapters(QareeColors colors, Book book) async {
-    final chapters = book.chapters;
+    // نستخدم الفصول المحسوبة حالياً (بأرقام صفحاتها الحقيقية) لو موجودة.
+    final live = _pagination;
+    final chapters = book.chapters.map((c) {
+      if (live == null) return c;
+      return Chapter(
+        title: c.title,
+        startPage: live.pageOfOffset(c.charOffset) + 1,
+        charOffset: c.charOffset,
+      );
+    }).toList();
+
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: colors.card,
@@ -805,45 +825,59 @@ class _ReaderScreenState extends State<ReaderScreen> {
       builder: (ctx) => SafeArea(
         child: chapters.isEmpty
             ? Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'مفيش فصول متعرّفة في الكتاب ده.',
-                  style: TextStyle(
-                      fontFamily: 'NotoKufiArabic', color: colors.text),
-                ),
-              )
-            : ListView.builder(
-                itemCount: chapters.length,
-                itemBuilder: (c, i) {
-                  final ch = chapters[i];
-                  return ListTile(
-                    leading: Icon(Icons.menu_book_outlined, color: colors.primary),
-                    title: Text(
-                      // أرقام الفصول تظهر عربية-هندية زي باقي التطبيق.
-                      arDigits(ch.title),
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.menu_book_outlined, color: colors.muted),
+                    const SizedBox(height: 8),
+                    Text(
+                      'مفيش فصول متعرّفة في الكتاب ده.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                           fontFamily: 'NotoKufiArabic', color: colors.text),
                     ),
-                    subtitle: Text(
-                      'صفحة ${arDigits(ch.startPage)}',
-                      style: TextStyle(
-                          fontFamily: 'NotoKufiArabic',
-                          fontSize: 12,
-                          color: colors.muted),
-                    ),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      _goToPage(ch.startPage);
-                    },
-                  );
-                },
+                  ],
+                ),
+              )
+            : ConstrainedBox(
+                // ارتفاع محدود للقائمة — من غيره الشيت بيفضل فاضي.
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.6,
+                ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: chapters.length,
+                  itemBuilder: (c, i) {
+                    final ch = chapters[i];
+                    return ListTile(
+                      leading: Icon(Icons.menu_book_outlined,
+                          color: colors.primary),
+                      title: Text(
+                        // أرقام الفصول تظهر عربية-هندية زي باقي التطبيق.
+                        arDigits(ch.title),
+                        style: TextStyle(
+                            fontFamily: 'NotoKufiArabic', color: colors.text),
+                      ),
+                      subtitle: Text(
+                        'صفحة ${arDigits(ch.startPage)}',
+                        style: TextStyle(
+                            fontFamily: 'NotoKufiArabic',
+                            fontSize: 12,
+                            color: colors.muted),
+                      ),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _goToPage(ch.startPage);
+                      },
+                    );
+                  },
+                ),
               ),
       ),
     );
   }
 
-  /// بحث داخل الكتاب: في الكتب النصية على النص الكامل، وفي PDF على النص
-  /// المستخرَج من الصفحات (لو متاح).
   Future<void> _openSearch(QareeColors colors, Book book) async {
     final ctrl = TextEditingController();
     await showModalBottomSheet<void>(

@@ -140,7 +140,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ],
           ),
-          body: Column(
+          // عمود المحتوى متوسّط وبعرض أقصى على الشاشات الواسعة.
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -186,6 +190,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
               ),
             ],
+              ),
+            ),
           ),
           bottomNavigationBar: SafeArea(
             child: Container(
