@@ -312,12 +312,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _export() async {
+    debugPrint('export: tap received');
     // أي استثناء جوه التصدير كان بيسيب الزرار ميّت من غير أي رسالة
     // (كونسول: Invalid argument). بنمسكه ونقول السبب بالعربي.
     try {
       await _exportInner();
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('export failed: $e');
+      debugPrint('export stack: $st');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('تعذّر تصدير النسخة الاحتياطية — $e',
@@ -492,9 +494,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     fontFamily: 'NotoKufiArabic',
                     fontWeight: FontWeight.bold)),
           ),
-          body: ListView(
+          // SingleChildScrollView + Column مش ListView: قائمة السكرول كانت
+          // بترمي ArgumentError («Invalid argument: 149.75») على ضغطة جوه
+          // صف التصدير، وضغطات تانية كانت بتضيع. سكرول واحد بعمود بيلغي
+          // حسابات السلايفرز اللي كانت بتوقع الأرقام دي.
+          body: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
-            children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               _sectionTitle(colors, 'إحصائيات القراءة'),
               Card(
                 child: Padding(
@@ -615,6 +623,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Card(
                 child: Column(
                   children: [
+                    // الضغطة على سطر العنوان بالظبط كانت بتضيع وترمي
+                    // ArgumentError من مسار الـhit-test. الغلاف ده بيخلي
+                    // مستطيل الصف كله هدف واحد للضغط.
                     ListTile(
                       leading: Icon(Icons.upload, color: colors.primary),
                       title: const Text('تصدير نسخة احتياطية (JSON)',
@@ -706,7 +717,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
-            ],
+              ],
+            ),
           ),
         );
       },

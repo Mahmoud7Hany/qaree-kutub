@@ -50,7 +50,20 @@ Future<void> _loadWebFonts() async {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const QareeBoot());
+  // تشخيص: الاستثناءات غير الملتقطة كانت بتطلع كسطر واحد من غير stack،
+  // فمش باين مين اللي بيرميها. بنطبع الـstack كامل (مع الهاندلر الأصلي).
+  final prevOnError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    debugPrint('QAREE ERROR: ${details.exception}');
+    debugPrint('${details.stack}');
+    prevOnError?.call(details);
+  };
+  runZonedGuarded(() {
+    runApp(const QareeBoot());
+  }, (e, st) {
+    debugPrint('QAREE ZONE ERROR: $e');
+    debugPrint('$st');
+  });
 }
 
 /// الإقلاع: شاشة ترحيب بعلامة التطبيق بدل الشاشة البيضا، والخطوط والكتب
