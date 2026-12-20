@@ -383,17 +383,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      PlainText(
-                        _hasProgress(book)
-                            ? bookStatusLine(book,
-                                percent: arPercent(_progressOf(book)))
-                            : '—',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'NotoKufiArabic',
-                          color: colors.muted,
-                          fontSize: 13,
+                      // سطر واحد دايمًا: لو ضاق المكان بنصّغر الخط بدل ما
+                      // نكسّر السطر أو نقصّه بـ«…».
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: PlainText(
+                          _hasProgress(book)
+                              ? bookStatusLine(book,
+                                  percent: arPercent(_progressOf(book)))
+                              : '—',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: 'NotoKufiArabic',
+                            color: colors.muted,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -539,16 +544,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        PlainText(
-                          _hasProgress(book)
-                              ? _cardStatus(book)
-                              : 'افتح الكتاب عشان النسبة تتحسب',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'NotoKufiArabic',
-                            color: colors.muted,
-                            fontSize: 12,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: PlainText(
+                            _hasProgress(book)
+                                ? _cardStatus(book)
+                                : 'افتح الكتاب عشان النسبة تتحسب',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontFamily: 'NotoKufiArabic',
+                              color: colors.muted,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
                         if (marks > 0) ...[
