@@ -2046,6 +2046,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
       controller: _pageCtrl,
       reverse: store.flipFromRight,
       onPageChanged: _onPageChanged,
+      // التقليب بالسحب بقى مسؤولية الـListener جوه الصفحة (أحداث المؤشر
+      // الخام). لو الـPageView فضل بيسحب كمان، السحبة الواحدة كانت
+      // بتتقلب صفحتين (الـPageView + الـListener). البرمجة (animateToPage)
+      // شغالة عادي مع NeverScrollable.
+      physics: const NeverScrollableScrollPhysics(),
       // نفس مصدر الحقيقة: عدد صفحات المستند المفتوح، مش الرقم المحفوظ.
       itemCount: pdfTotalPages(
           docPages: _pdfDoc?.pagesCount, savedTotal: book.totalPages),
