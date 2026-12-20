@@ -112,37 +112,85 @@ EpubBook parseEpub(Uint8List bytes) {
   final base = rootPath.contains('/')
       ? rootPath.substring(0, rootPath.lastIndexOf('/') + 1)
       : '';
-  final opf = XmlDocument.parse(read(opfFile));
+  // بعض ملفات EPUB 3 بيكون فيها XML مش سليم ١٠٠٪ (مثلًا <nav> جوه spine)
+  // وXmlDocument.parse بيرمي XmlTagException بالإنجليزي. بنجرّب الأول، ولو
+  // فشل بنفكها بمحلّل HTML المتسامح ونكمّل.
+  final rawOpf = read(opfFile);
+  dynamic opfDoc;
+  try {
+    opfDoc = XmlDocument.parse(rawOpf);
+  } catch (_) {
+    opfDoc = html_parser.parse(rawOpf);
+  }
 
-  String meta(String tag) => opf
-      .findAllElements(tag)
-      .map((e) => e.text.trim())
-      .where((t) => t.isNotEmpty)
-      .firstOrNull ??
-      '';
+  List<Map<String, String>> elementsNamed(String name) {
+    final wanted = name.contains(':') ? name.split(':').last : name;
+    if (opfDoc is XmlDocument) {
+      return (opfDoc as XmlDocument)
+          .findAllElements(name.contains(':') ? name : wanted)
+          .map((e) => {
+                for (final a in e.attributes) a.name.local: a.value,
+              })
+          .toList();
+    }
+    final doc = opfDoc as dom.Document;
+    return doc
+        .querySelectorAll('*')
+        .where((e) => (e.localName ?? '') == wanted)
+        .map((e) => Map<String, String>.from(e.attributes))
+        .toList();
+  }
 
-  final title = meta('dc:title').isNotEmpty
-      ? meta('dc:title')
-      : (meta('title').isNotEmpty ? meta('title') : 'كتاب EPUB');
-  final author = meta('dc:creator').isNotEmpty
-      ? meta('dc:creator')
-      : (meta('creator').isNotEmpty ? meta('creator') : 'كتاب EPUB');
+  String textNamed(String name) {
+    final wanted = name.contains(':') ? name.split(':').last : name;
+    if (opfDoc is XmlDocument) {
+      for (final e in (opfDoc as XmlDocument)
+          .findAllElements(name.contains(':') ? name : wanted)) {
+        final t = e.text.trim();
+        if (t.isNotEmpty) return t;
+      }
+      return '';
+    }
+    final doc = opfDoc as dom.Document;
+    for (final e in doc.querySelectorAll('*')) {
+      if ((e.localName ?? '') != wanted) continue;
+      final t = e.text.trim();
+      if (t.isNotEmpty) return t;
+    }
+    return '';
+  }
+
+  final title = textNamed('dc:title').isNotEmpty
+      ? textNamed('dc:title')
+      : (textNamed('title').isNotEmpty ? textNamed('title') : 'كتاب EPUB');
+  final author = textNamed('dc:creator').isNotEmpty
+      ? textNamed('dc:creator')
+      : (textNamed('creator').isNotEmpty ? textNamed('creator') : 'كتاب EPUB');
 
   final manifest = <String, String>{}; // id → href
-  for (final item in opf.findAllElements('item')) {
-    final id = item.getAttribute('id');
-    final href = item.getAttribute('href');
+  for (final item in elementsNamed('item')) {
+    final id = item['id'];
+    final href = item['href'];
     if (id != null && href != null) manifest[id] = href;
   }
   final spine = <String>[];
-  for (final ref in opf.findAllElements('itemref')) {
-    final idref = ref.getAttribute('idref');
+  for (final ref in elementsNamed('itemref')) {
+    final idref = ref['idref'];
     if (idref != null && manifest.containsKey(idref)) {
       spine.add(manifest[idref]!);
     }
   }
+  // EPUB 3 اللي فيه nav.xhtml بس: بنقرأ صفحات الـnav كفهرس احتياطي.
   if (spine.isEmpty) {
-    throw const EpubFormatException('الملف مش EPUB صالح (مفيش صفحات في الفهرس).');
+    for (final item in elementsNamed('item')) {
+      final href = item['href'] ?? '';
+      final type = item['properties'] ?? '';
+      if (type.contains('nav') && href.isNotEmpty) spine.add(href);
+    }
+  }
+  if (spine.isEmpty) {
+    throw const EpubFormatException(
+        'الملف مش EPUB صالح (مفيش صفحات في الفهرس).');
   }
 
   final b = StringBuffer();

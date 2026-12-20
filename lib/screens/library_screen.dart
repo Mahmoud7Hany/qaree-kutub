@@ -226,7 +226,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => _openAdd(context, 0),
                       icon: const Icon(Icons.picture_as_pdf, size: 20),
-                      label: const Text('ضيف PDF'),
+                      label: const Text('ضيف كتاب'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -283,7 +283,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'ضيف أول كتاب PDF أو حوّل نصاً لكتاب وابدأ القراءة',
+              'ضيف أول كتاب PDF أو EPUB، أو حوّل نصاً لكتاب وابدأ القراءة',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'NotoKufiArabic',

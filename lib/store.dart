@@ -833,17 +833,34 @@ class AppStore extends ChangeNotifier {
         await _settings.put(e.key.toString(), e.value);
       }
     }
+    // دمج مش استبدال: الكتاب الموجود عندنا بالفعل بيتساب زي ما هو (موضعه
+    // ومقاس صفحاته محسوبين)، والجديد بس هو اللي بيتضاف. قبل كده الاستيراد
+    // كان بيكتب نسخة قديمة فوق الحالية، فتضيع المواضع وعدد الصفحات وتبقى
+    // الكروت «—».
+    var added = 0;
     for (final m in books) {
-      await _books.put(m['id'].toString(), m);
+      final id = m['id'].toString();
+      if (_books.containsKey(id)) continue;
+      await _books.put(id, m);
+      added++;
     }
     for (final m in marks) {
       await _bookmarks.put(m['id'].toString(), m);
     }
     for (final e in pdfs.entries) {
+      // ملفات PDF موجودة بالفعل مابنستبدلهاش بنسخة أقدم.
+      if (_pdfs.containsKey(e.key)) continue;
       await _pdfs.put(e.key, e.value);
     }
     for (final e in progress.entries) {
-      await _progress.put(e.key, e.value);
+      // موضع القراءة بيتكتب بس لو النسخة أحدث من اللي عندنا (أو مفيش موضع
+      // محفوظ) — الاستيراد مايمسحش مواضع قراءة أحدث.
+      final cur = _progress.get(e.key);
+      final curAt = cur is Map ? (cur['lastOpenedAt'] as int? ?? 0) : 0;
+      final newAt = e.value['lastOpenedAt'] as int? ?? 0;
+      if (cur == null || newAt >= curAt) {
+        await _progress.put(e.key, e.value);
+      }
     }
     if (statsRaw is Map) {
       for (final e in statsRaw.entries) {
@@ -851,7 +868,7 @@ class AppStore extends ChangeNotifier {
       }
     }
     notifyListeners();
-    return (books.length, marks.length);
+    return (added, marks.length);
   }
 
 }

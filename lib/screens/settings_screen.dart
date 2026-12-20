@@ -5,7 +5,7 @@ library;
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -312,6 +312,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _export() async {
+    // أي استثناء جوه التصدير كان بيسيب الزرار ميّت من غير أي رسالة
+    // (كونسول: Invalid argument). بنمسكه ونقول السبب بالعربي.
+    try {
+      await _exportInner();
+    } catch (e) {
+      debugPrint('export failed: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تعذّر تصدير النسخة الاحتياطية — $e',
+            style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+      ));
+    }
+  }
+
+  Future<void> _exportInner() async {
     final json = store.exportJson();
     // على الويب منتقي الملفات مابيدعمش الحفظ، فكان الزر بيقف ساكت من غير
     // أي ملف ولا رسالة. بننزّل الملف مباشرة من المتصفح (Blob + رابط).

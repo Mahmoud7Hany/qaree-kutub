@@ -109,9 +109,15 @@ class _AddBookScreenState extends State<AddBookScreen>
       } catch (e) {
         if (!mounted) return;
         setState(() => _busy = false);
+        // رسالة عربية مفهومة — قبل كده كان بيطلع نص الاستثناء الإنجليزي
+        // الخام (XmlTagException: Expected spine...).
+        final msg = e is EpubFormatException
+            ? e.message
+            : 'الملف مش EPUB صالح — جرّب ملف تاني.';
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تعذّر قراءة EPUB: $e',
+          content: Text('تعذّر قراءة EPUB: $msg',
               style: const TextStyle(fontFamily: 'NotoKufiArabic')),
+          duration: const Duration(seconds: 4),
         ));
       }
       return;
@@ -285,7 +291,9 @@ class _AddBookScreenState extends State<AddBookScreen>
           labelStyle: const TextStyle(
               fontFamily: 'NotoKufiArabic', fontWeight: FontWeight.bold),
           tabs: const [
-            Tab(icon: Icon(Icons.picture_as_pdf), text: 'ملف PDF'),
+            Tab(
+                icon: Icon(Icons.picture_as_pdf),
+                text: 'ملف PDF أو EPUB'),
             Tab(icon: Icon(Icons.text_fields), text: 'كتاب من نص'),
           ],
         ),
@@ -449,7 +457,7 @@ class _AddBookScreenState extends State<AddBookScreen>
                 ),
               ),
             Text(
-              _pdfName ?? 'اضغط لاختيار ملف PDF من جهازك',
+              _pdfName ?? 'اضغط لاختيار ملف PDF أو EPUB من جهازك',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'NotoKufiArabic',

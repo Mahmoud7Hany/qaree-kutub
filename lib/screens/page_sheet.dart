@@ -13,8 +13,14 @@ import '../theme.dart';
 class PageShapeSheet extends StatelessWidget {
   final AppStore store;
   final VoidCallback? onFontChanged;
+  /// في PDF لون الصفحة جاي من الملف نفسه، فالسمة بتغيّر الواجهة بس.
+  final bool isPdf;
 
-  const PageShapeSheet({super.key, required this.store, this.onFontChanged});
+  const PageShapeSheet(
+      {super.key,
+      required this.store,
+      this.onFontChanged,
+      this.isPdf = false});
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +74,7 @@ class PageShapeSheet extends StatelessWidget {
                     child: Column(
                       children: [
                         Text(
-                          'نموذج للنص',
+                          'معاينة الخط',
                           style: TextStyle(
                             fontFamily: 'NotoNaskhArabic',
                             fontSize: 18 * scale,
@@ -126,7 +132,7 @@ class PageShapeSheet extends StatelessWidget {
                           ],
                         ),
                         Text(
-                          'للنص: يغيّر الحجم ويعيد تقسيم الصفحات · للـ PDF: الصفحة بتفضل كاملة',
+                          'للنص: يغيّر الحجم ويعيد تقسيم الصفحات · في PDF: الصفحة بتفضل كاملة',
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             fontSize: 11,
@@ -188,6 +194,9 @@ class PageShapeSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   // ---- السمة ----
+                  // في وضع PDF مفيش سمة: صفحة الملف بترسم بلونها هي، فكانت
+                  // الشرائح شغالة شكلاً ومابتغيّرش حاجة.
+                  if (!isPdf) ...[
                   Text('السمة', style: _labelStyle(colors)),
                   const SizedBox(height: 8),
                   Row(
@@ -210,6 +219,16 @@ class PageShapeSheet extends StatelessWidget {
                       );
                     }).toList(),
                   ),
+                  ] else ...[
+                  Text(
+                    'لون صفحة PDF جاي من الملف نفسه — السمة بتغيّر الواجهة بس.',
+                    style: TextStyle(
+                      fontFamily: 'NotoKufiArabic',
+                      fontSize: 12,
+                      color: colors.muted,
+                    ),
+                  ),
+                  ],
                   const SizedBox(height: 16),
                   // ---- شكل الصفحة ----
                   Text('شكل الصفحة', style: _labelStyle(colors)),

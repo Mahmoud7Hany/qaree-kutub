@@ -582,6 +582,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             controller: ctrl,
             child: PageShapeSheet(
               store: store,
+              isPdf: _book?.kind == 'pdf',
               onFontChanged: () {
                 _applyBrightness();
                 setState(() {});
@@ -760,7 +761,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     // العنوان في سطر واحد بـ…ellipsis — قبل كده كان ممكن
                     // يتزاحم مع عدّاد الصفحات في سطرين متداخلين.
                     Text(
-                      book.title,
+                      // عنوان لاتيني جوه واجهة عربية: عزل ثنائي الاتجاه
+                      // (LRI…PDI) عشان مايتقلبش ترتيبه مع الأرقام حواليه.
+                      '\u2068${book.title}\u2069',
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
@@ -815,6 +818,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
               tooltip: 'أدوات الكتاب',
               padding: EdgeInsets.zero,
               iconSize: 20,
+              // لون القائمة من بالِت السمة — كانت أبيض ثابت في الوضع الليلي.
+              color: colors.card,
               // ممنوع constraints هنا: القائمة بتاخد عرض الزرار (٣٨ بكسل)
               // فتطلع عمود ضيق نصه مقصوص و«فهرس الفصول» مش بيتضغط.
               
@@ -830,20 +835,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 }
               },
               itemBuilder: (context) => [
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'search',
                   child: Text('بحث في الكتاب',
-                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic', color: colors.text)),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'chapters',
                   child: Text('فهرس الفصول',
-                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic', color: colors.text)),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'marks',
                   child: Text('العلامات والملاحظات',
-                      style: TextStyle(fontFamily: 'NotoKufiArabic')),
+                      style: TextStyle(
+                          fontFamily: 'NotoKufiArabic', color: colors.text)),
                 ),
               ],
             ),
@@ -1200,10 +1208,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
     // يكون أقدم). من غيره، لما شريط عنوان المتصفح يختفي مع اللمس ويتغيّر
     // الارتفاع، إعادة التقسيم كانت بتزحزح بداية الصفحة تحت القارئ.
     final hadPagination = _pagination != null;
-    final oldChar = (hadPagination &&
-            _page - 1 >= 0 &&
-            _page - 1 < _pagination!.pageStartOffsets.length)
-        ? _pagination!.pageStartOffsets[_page - 1]
+    // بداية الصفحة الحالية لو التقسيم القديم موجود — بندوّر على أقرب
+    // صفحة لو الرقم طلع بره المدى (تغيير حجم الخط بيغيّر عدد الصفحات).
+    final oldOffsets = hadPagination ? _pagination!.pageStartOffsets : const <int>[];
+    final oldIdx = oldOffsets.isEmpty
+        ? 0
+        : (_page - 1).clamp(0, oldOffsets.length - 1);
+    final oldChar = oldOffsets.isNotEmpty
+        ? oldOffsets[oldIdx]
         : (_book?.charOffset ?? 0);
     _pagination = pag;
     _pageSize = size;
@@ -2116,7 +2128,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       final ph = pw / asp;
                       final wide = ph > pbCons.maxHeight + 1;
                       final viewer = InteractiveViewer(
-                      panEnabled: !wide,
+                      // السحب لازم يوصل للـPageView عشان الصفحة تتقلب؛
+                      // الـInteractiveViewer كان بياكله فالسحب ماكانش بيقلّب
+                      // في الـPDF. التكبير بإصبعين شغال زي ما هو.
+                      panEnabled: false,
                       transformationController: zoomCtrl,
                       // الرص على اليمين في العربي: لما التكبير يعدي عرض
                       // الشاشة، أول السطر (يمين) يفضل ظاهر مش يتقص.
