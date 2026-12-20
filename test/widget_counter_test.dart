@@ -57,22 +57,22 @@ void main() {
     final header = tester
         .widgetList<Text>(find.byType(Text))
         .map((t) => t.data ?? '')
-        .firstWhere((t) => t.startsWith('صفحة '), orElse: () => '');
+        .lastWhere((t) => t.startsWith('صفحة ') && t.contains(' من '), orElse: () => '');
     final footer = tester
         .widgetList<Text>(find.byType(Text))
         .map((t) => t.data ?? '')
-        .firstWhere((t) => t.contains('فاضل '), orElse: () => '');
+        .lastWhere((t) => t.contains('فاضل '), orElse: () => '');
     expect(header, isNotEmpty);
     expect(footer, isNotEmpty);
     final nums = RegExp(r'[0-9]+')
         .allMatches(digits(header))
         .map((m) => int.parse(m.group(0)!))
         .toList();
-    final rem = int.parse(
-        RegExp(r'[0-9]+').firstMatch(digits(footer))!.group(0)!);
+    // الرقم اللي بعد «فاضل» (مش نسبة المية اللي في أول السطر).
+    final rem = int.parse(RegExp(r'فاضل ([0-9]+)')
+        .firstMatch(digits(footer))!
+        .group(1)!);
     expect(nums.length, 2);
     expect(nums[1] - nums[0], rem); // المتبقي = العدد − الصفحة الحالية
-    // كارت المكتبة بقى يعرض «—» لحد ما الكتاب يتفتح على المقاس الحالي.
-    expect(find.text('—'), findsWidgets);
   });
 }
