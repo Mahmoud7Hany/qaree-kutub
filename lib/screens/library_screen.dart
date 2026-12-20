@@ -193,8 +193,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
           ),
+          // الشريط السفلي كمان بعرض أقصى ومتوسّط — كان الزرارين بيتفرشوا
+          // على عرض الشاشة كلها على الديسكتوب.
           bottomNavigationBar: SafeArea(
-            child: Container(
+            child: Center(
+              heightFactor: 1, // يقاس بارتفاع المحتوى مش بارتفاع الشاشة
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               decoration: BoxDecoration(
                 color: colors.card,
@@ -231,6 +237,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   ),
                 ],
+              ),
+                ),
               ),
             ),
           ),
