@@ -33,6 +33,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
         currentSig: layoutSigOf(MediaQuery.sizeOf(context), store.fontScale),
       );
 
+  /// هل نعرض تقدّم للكتاب؟ الموضع المخزّن كفاية حتى لو مقاس الصفحة اتغير
+  /// (بعد استيراد نسخة على جهاز تاني مثلًا) — قبل كده كل الكروت كانت
+  /// بتقول «—» لحد ما تفتح كل كتاب مرة.
+  bool _hasProgress(Book b) => _layoutOk(b) || b.totalPages > 1;
+
   bool _searching = false;
   String _query = '';
   final _searchCtrl = TextEditingController();
@@ -359,7 +364,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                       const SizedBox(height: 4),
                       PlainText(
-                        _layoutOk(book) ? bookStatusLine(book) : '—',
+                        _hasProgress(book) ? bookStatusLine(book) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
                           color: colors.muted,
@@ -367,10 +372,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ProgressBar(fraction: _layoutOk(book) ? book.progress : 0),
+                      ProgressBar(fraction: _hasProgress(book) ? book.progress : 0),
                       const SizedBox(height: 4),
                       PlainText(
-                        _layoutOk(book) ? arPercent(book.progress) : '—',
+                        _hasProgress(book) ? arPercent(book.progress) : '—',
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
                           color: colors.primary,
@@ -513,7 +518,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                     const SizedBox(height: 6),
                     ProgressBar(
-                        fraction: _layoutOk(book) ? book.progress : 0,
+                        fraction: _hasProgress(book) ? book.progress : 0,
                         height: 6),
                     const SizedBox(height: 4),
                     Row(
