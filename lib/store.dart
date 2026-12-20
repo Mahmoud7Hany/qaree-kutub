@@ -416,6 +416,19 @@ class AppStore extends ChangeNotifier {
 
   /// تغيير اسم الكتاب — العنوان بس، من غير أي مساس بالنص أو الصفحات
   /// أو العلامات. الاسم الفاضي بيرجع false من غير ما يغيّر حاجة.
+  /// استبدال نص كتاب وفصوله (بيستخدمه إصلاح التكرار وقت الفتح).
+  Future<void> replaceText(
+      String bookId, String text, List<Chapter> chapters) async {
+    final m = _books.get(bookId);
+    if (m == null) return;
+    final map = Map<String, dynamic>.from(m as Map);
+    map['text'] = text;
+    map['chapters'] = chapters.map((c) => c.toMap()).toList(growable: false);
+    map['totalPages'] = 1; // تُحسَب من جديد بعد الفتح
+    await _books.put(bookId, map);
+    notifyListeners();
+  }
+
   Future<bool> renameBook(String id, String newTitle) async {
     final title = newTitle.trim();
     if (title.isEmpty) return false;

@@ -26,7 +26,10 @@ class Chapter {
 
   factory Chapter.fromMap(Map m) => Chapter(
         title: (m['title'] ?? '').toString(),
-        startPage: (m['startPage'] ?? 1) as int,
+        // الكتب المخزّنة قبل الإصلاح ممكن يكون فيها ٠ — بنصلّحها عند القراءة.
+        startPage: ((m['startPage'] ?? 1) as num).toInt() < 1
+            ? 1
+            : ((m['startPage'] ?? 1) as num).toInt(),
         charOffset: (m['charOffset'] ?? 0) as int,
       );
 }

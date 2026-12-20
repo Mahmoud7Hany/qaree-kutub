@@ -32,6 +32,7 @@ import '../arabic.dart';
 import '../models.dart';
 import '../pagination.dart';
 import '../reading_progress.dart';
+import '../text_repair.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'bookmarks_screen.dart';
@@ -228,6 +229,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
       }
     } else {
       _text = store.textOf(book.id) ?? '';
+      // كتاب اتستورد قبل إصلاح EPUB ممكن يكون فيه سطر عنوان الفصل مرتين.
+      // بنصلّحه مرة واحدة وقت الفتح ونحفظه، بدل ما نطلب من المستخدم
+      // يحذف الكتاب ويرفعه تاني.
+      final rep = dedupeChapterHeadings(_text, book.chapters);
+      if (rep.changed) {
+        _text = rep.text;
+        await store.replaceText(book.id, rep.text, rep.chapters);
+        _book = store.bookById(book.id);
+      }
     }
   }
 
@@ -606,7 +616,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
               // ومتوسّط، بدل ما الصفحة تتفرش على ١٥٠٠ بكسل.
               Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 900),
+                  // الصفحة في PDF محتاجة عرض أكبر على الديسكتوب عشان
+                  // تستغل المساحة المتاحة (كانت ~٣٩٠ بكسل في نص الشاشة).
+                  constraints: BoxConstraints(
+                      maxWidth: book.kind == 'pdf' ? 1200 : 900),
                   child: Column(
                 children: [
                   Offstage(
@@ -2020,7 +2033,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
         }
       },
       child: Container(
-        margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        margin: EdgeInsets.fromLTRB(
+            book.kind == 'pdf' ? 8 : 16, 8, book.kind == 'pdf' ? 8 : 16, 12),
         decoration: BoxDecoration(
           color: colors.paper,
           borderRadius: BorderRadius.circular(16),
