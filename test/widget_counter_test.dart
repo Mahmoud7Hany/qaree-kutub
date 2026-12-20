@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qaree_kutub/main.dart';
 import 'package:qaree_kutub/screens/reader_screen.dart';
 import 'package:qaree_kutub/theme.dart';
 import 'package:qaree_kutub/store.dart';
