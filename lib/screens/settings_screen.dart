@@ -27,7 +27,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   AppStore get store => widget.store;
 
-
   /// إعادة ضبط التطبيق: تأكيد على خطوتين (نص واضح باللي هيتمسح + كتابة
   /// كلمة «امسح»)، وبعدها مسح كل التخزين والكاش والـservice worker.
   Future<void> _resetApp() async {
@@ -611,13 +610,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               // النصي للقراءة والمشاركة — كان الاتنين بيتلخبطوا.
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                child: Text(
-                  'النسخة الاحتياطية للاستيراد (JSON) — للقراءة والمشاركة '
-                  'صدّر الملاحظات من شاشة العلامات (TXT).',
-                  style: TextStyle(
-                      fontFamily: 'NotoKufiArabic',
-                      fontSize: 12,
-                      color: colors.muted),
+                child: IgnorePointer(
+                  child: Text(
+                    'النسخة الاحتياطية للاستيراد (JSON) — للقراءة والمشاركة '
+                    'صدّر الملاحظات من شاشة العلامات (TXT).',
+                    style: TextStyle(
+                        fontFamily: 'NotoKufiArabic',
+                        fontSize: 12,
+                        color: colors.muted),
+                  ),
                 ),
               ),
               Card(
@@ -628,32 +629,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     // مستطيل الصف كله هدف واحد للضغط.
                     ListTile(
                       leading: Icon(Icons.upload, color: colors.primary),
-                      title: const Text('تصدير نسخة احتياطية (JSON)',
-                          style:
-                              TextStyle(fontFamily: 'NotoKufiArabic')),
-                      subtitle: const Text(
-                          'كل الكتب والعلامات والتقدم والإعدادات',
-                          style:
-                              TextStyle(fontFamily: 'NotoKufiArabic')),
+                      title: const IgnorePointer(
+                        child: Text('تصدير نسخة احتياطية (JSON)',
+                            style:
+                                TextStyle(fontFamily: 'NotoKufiArabic')),
+                      ),
+                      subtitle: const IgnorePointer(
+                        child: Text('كل الكتب والعلامات والتقدم والإعدادات',
+                            style:
+                                TextStyle(fontFamily: 'NotoKufiArabic')),
+                      ),
                       onTap: _export,
                     ),
                     const Divider(height: 1),
                     ListTile(
                       leading: Icon(Icons.download, color: colors.primary),
-                      title: const Text('استيراد نسخة احتياطية',
-                          style:
-                              TextStyle(fontFamily: 'NotoKufiArabic')),
-                      subtitle: const Text('من ملف JSON',
-                          style:
-                              TextStyle(fontFamily: 'NotoKufiArabic')),
+                      title: const IgnorePointer(
+                        child: Text('استيراد نسخة احتياطية',
+                            style:
+                                TextStyle(fontFamily: 'NotoKufiArabic')),
+                      ),
+                      subtitle: const IgnorePointer(
+                        child: Text('من ملف JSON',
+                            style:
+                                TextStyle(fontFamily: 'NotoKufiArabic')),
+                      ),
                       onTap: _import,
                     ),
                     const Divider(height: 1),
                     ListTile(
                       leading: Icon(Icons.paste, color: colors.primary),
-                      title: const Text('استيراد من الحافظة',
-                          style:
-                              TextStyle(fontFamily: 'NotoKufiArabic')),
+                      title: const IgnorePointer(
+                        child: Text('استيراد من الحافظة',
+                            style:
+                                TextStyle(fontFamily: 'NotoKufiArabic')),
+                      ),
                       onTap: _importFromClipboard,
                     ),
                   ],
@@ -727,13 +737,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _sectionTitle(QareeColors colors, String title) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(
-          title,
-          style: TextStyle(
-            fontFamily: 'NotoKufiArabic',
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-            color: colors.text,
+        child: IgnorePointer(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontFamily: 'NotoKufiArabic',
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: colors.text,
+            ),
           ),
         ),
       );
