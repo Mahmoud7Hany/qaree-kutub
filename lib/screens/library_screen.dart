@@ -56,12 +56,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // سطر حالة الكارت: النسبة دايمًا، و«فاضل N صفحة» بس لما عدد
   // الصفحات معروف فعلًا — قبل كده كان بيكتب «فاضل · صفحة» من غير رقم
   // على الكتب اللي لسه ما اتقرتش.
-  String _cardStatus(Book b) {
-    final pct = arPercent(_progressOf(b));
-    final total = b.totalPages;
-    if (total <= 1 || b.remainingPages <= 0) return pct;
-    return '$pct · فاضل ${arDigits(b.remainingPages)} صفحة';
-  }
+  String _cardStatus(Book b) =>
+      bookStatusLine(b, percent: arPercent(_progressOf(b)));
   bool _searching = false;
   String _query = '';
   final _searchCtrl = TextEditingController();
@@ -388,7 +384,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                       const SizedBox(height: 4),
                       PlainText(
-                        _hasProgress(book) ? bookStatusLine(book) : '—',
+                        _hasProgress(book)
+                            ? bookStatusLine(book,
+                                percent: arPercent(_progressOf(book)))
+                            : '—',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'NotoKufiArabic',
                           color: colors.muted,
@@ -397,16 +398,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                       const SizedBox(height: 8),
                       ProgressBar(fraction: _hasProgress(book) ? _progressOf(book) : 0),
-                      const SizedBox(height: 4),
-                      PlainText(
-                        _hasProgress(book) ? arPercent(_progressOf(book)) : '—',
-                        style: TextStyle(
-                          fontFamily: 'NotoKufiArabic',
-                          color: colors.primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
+
                     ],
                   ),
                 ),
@@ -551,6 +543,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           _hasProgress(book)
                               ? _cardStatus(book)
                               : 'افتح الكتاب عشان النسبة تتحسب',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: 'NotoKufiArabic',
                             color: colors.muted,

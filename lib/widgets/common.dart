@@ -205,9 +205,22 @@ class ProgressBar extends StatelessWidget {
   }
 }
 
-/// سطر معلومات صغير: «صفحة ٤٧ من ١١٢ · فاضل ٦٥ صفحة».
-String bookStatusLine(Book b) =>
-    'صفحة ${arDigits(b.currentPage)} من ${arDigits(b.totalPages)} · فاضل ${arDigits(b.remainingPages)} صفحة';
+/// سطر معلومات صغير: «صفحة ٤٧ من ١١٢ · فاضل ٦٥ صفحة · ٤٢٪».
+///
+/// الترتيب واحد في كل مكان، والفاصل «·» بيتحط بين الأجزاء الموجودة بس —
+/// قبل كده كانت النسبة بتتحط في سطر لوحدها فكان بيطلع فاصل معلّق في الأول،
+/// ولما عدد الصفحات مش معروف ما بنكتبش «فاضل» خالص.
+String bookStatusLine(Book b, {String? percent}) {
+  final parts = <String>[];
+  if (b.totalPages > 1) {
+    parts.add('صفحة ${arDigits(b.currentPage)} من ${arDigits(b.totalPages)}');
+    if (b.remainingPages > 0) {
+      parts.add('فاضل ${arDigits(b.remainingPages)} صفحة');
+    }
+  }
+  if (percent != null && percent.isNotEmpty) parts.add(percent);
+  return parts.isEmpty ? '—' : parts.join(' · ');
+}
 
 
 /// نص للعرض فقط — مش بيدخل في الـhit-test.
