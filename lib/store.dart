@@ -303,6 +303,14 @@ class AppStore extends ChangeNotifier {
   /// بصمة سريعة للمحتوى (FNV-1a ٣٢ بت — نفس النتيجة على الويب وأندرويد).
   /// بتتخزن مع الكتاب عشان مقارنة «نفس الملف» ماتحتاجش قراءة ومقارنة
   /// بايتات كل كتب المكتبة مع كل إضافة.
+  /// تطبيع عنوان الكتاب: بيشيل المسافات الزايدة في الأول والآخر وبين
+  /// الكلمات (مسافة واحدة بين كل كلمتين)، ومايقطعش العنوان. كان العنوان
+  /// اللي فيه مسافات بيتخزن/يتعرض ناقص لو فيه مسافات متكررة.
+  static String normalizeTitle(String raw, {String fallback = 'كتاب'}) {
+    final t = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.isEmpty ? fallback : t;
+  }
+
   static String contentHashOf(List<int> bytes) {
     var h = 0x811c9dc5;
     for (final b in bytes) {
@@ -330,7 +338,7 @@ class AppStore extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch;
     final book = Book(
       id: _newId(),
-      title: title.trim().isEmpty ? 'كتاب PDF' : title.trim(),
+      title: normalizeTitle(title, fallback: 'كتاب PDF'),
       author: author,
       kind: 'pdf',
       totalPages: totalPages,
@@ -386,7 +394,7 @@ class AppStore extends ChangeNotifier {
     if (same != null) return same;
     final book = Book(
       id: _newId(),
-      title: title.trim().isEmpty ? 'كتاب نصي' : title.trim(),
+      title: normalizeTitle(title, fallback: 'كتاب نصي'),
       author: author,
       kind: 'text',
       totalPages: 1, // تُحسَب عند أول فتح بعد التقسيم

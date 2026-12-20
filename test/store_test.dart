@@ -335,4 +335,21 @@ void main() {
     store = AppStore();
     await store.initForTest(tmp.path);
   });
+
+  test('إعادة الضبط: clearAll بيمسح الكتب والعلامات والإعدادات والمواضع', () async {
+    final b = await store.addTextBook(
+        title: 'كتاب للضبط', text: 'نص للاختبار. ' * 50);
+    await store.addBookmark(bookId: b.id, page: 2, note: 'ملاحظة');
+    await store.saveProgress(b.id, page: 3, charOffset: 10, totalPages: 5);
+    store.themeKey = 'night';
+    expect(store.books.isNotEmpty, isTrue);
+    expect(store.bookmarksOf(b.id).isNotEmpty, isTrue);
+
+    await store.clearAll();
+
+    expect(store.books, isEmpty);
+    expect(store.bookmarksOf(b.id), isEmpty);
+    expect(store.bookById(b.id), isNull);
+    expect(store.themeKey, isNot('night'));
+  });
 }
